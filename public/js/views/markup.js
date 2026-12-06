@@ -23,6 +23,7 @@ import { sendMarked, openPreview, preRows, orgPreRows, pitchRows, orgPitchRows, 
 import { ORGS } from '../masterdata.js';
 import { idToken } from '../firebase.js';
 import { MARKUP_FONTS } from '../markup-fonts.js';
+import { helpPop } from '../markup/view-tools.js';
 import { SCRIPT_URL } from '../config.js';
 
 const MIME = {
@@ -76,40 +77,72 @@ export async function render(el, ctx, route) {
   el.innerHTML = `<a class="btn plain back" href="${esc(orgHref())}">${icon('back', 18)}${esc(tr('Back to {org}', 'กลับไปที่ {org}', { org: orgName }))}</a>
     <div class="mk-head group"><span class="grow"><b data-name>${esc(tr('Opening…', 'กำลังเปิด…'))}</b>
       <small class="muted" data-status></small></span>
-    <span class="actions" data-actions></span></div><div data-ctx hidden></div><div class="mk-root" data-root><p class="muted">${esc(tr('Loading the file…', 'กำลังโหลดไฟล์…'))}</p></div>
+    <span class="actions" data-actions></span></div><div class="mk-root" data-root><p class="muted">${esc(tr('Loading the file…', 'กำลังโหลดไฟล์…'))}</p></div>
     <p class="mk-foot muted small" data-foot></p>`;
   loadCardData(el); // alongside the file: never holds the editor up
   if (st.kind === 'pdf') await openPdf(el);
   else await openOffice(el);
 }
 
-// ---------- card data (v2.18) ----------
-// Above every editor (PDF, Word, Excel, Google copy): the card's saved answers, read only, so the feedback is in view
-// while marking up. A project card (pre:<ref> / noted:<ref>): its Pre-pitch and Pitching answers. The organization's
-// boxes (form / xl): the budget-form feedback and the Correct Excel file. Only parts with data show; none = no panel.
-// Not tied to the phase switches, so it still shows once Pre-pitch is switched off. Open or collapsed is kept on
-// this device for every editor.
+// ---------- card data (v2.18, side bar v2.18.1) ----------
+// Beside every editor (PDF, Word, Excel; under the Google copy steps): the card's saved answers, read only, so the
+// feedback is in view while marking up. A project card (pre:<ref> / noted:<ref>): its Pre-pitch and Pitching answers.
+// The organization's boxes (form / xl): the budget-form feedback and the Correct Excel file. Only parts with data show;
+// none = no side bar and no button. Not tied to the phase switches. The side bar sits inside the editor's own box, so
+// it stays in full screen; × closes it, the "Card data" button (page header, and the PDF bar beside "?") opens it
+// again. Open or closed is kept on this device for every editor.
 const CTX_KEY = 'markup:cardData';
-const ctxOpen = () => { try { return localStorage.getItem(CTX_KEY) !== 'closed'; } catch { return true; } };
+const CARD_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="M6 9h5M6 13h5"/></svg>';
+const X_IC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const sideWanted = () => { try { return localStorage.getItem(CTX_KEY) !== 'closed'; } catch { return true; } };
+const keepSide = (on) => { try { localStorage.setItem(CTX_KEY, on ? 'open' : 'closed'); } catch { /* private mode */ } };
+const CARD = () => tr('Card data', 'ข้อมูลในการ์ด');
+
 function cardData(el, d) {
-  const box = $('[data-ctx]', el);
-  if (!box || !d || !st) return;
+  if (!el || !d || !st) return;
   const ref = String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1];
-  const parts = ref
+  const parts = (ref
     ? [hasPre(d.pre?.[ref]) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), preRows(d.pre[ref])],
       hasPitch(d.pitch?.[ref]) && [tr('Pitching', 'การนำเสนอ'), pitchRows(d.pitch[ref], (e) => st.ctx.nameOf(e) || e)]]
     : [hasOrgPre(d.orgPre) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), orgPreRows(d.orgPre)],
-      hasOrgPitch(d.orgPitch) && [tr('Pitching', 'การนำเสนอ'), orgPitchRows(d.orgPitch)]];
-  const shown = parts.filter(Boolean);
-  box.hidden = !shown.length;
-  if (!shown.length) { box.innerHTML = ''; return; }
+      hasOrgPitch(d.orgPitch) && [tr('Pitching', 'การนำเสนอ'), orgPitchRows(d.orgPitch)]]).filter(Boolean);
   const p = ref && d.projects?.find((x) => x.ref === ref);
-  const whose = p ? `${p.name || ref} · ${ref}` : tr('Organization {code}', 'องค์กร {code}', { code: st.org });
-  const open = box.querySelector('details') ? box.querySelector('details').open : ctxOpen();
-  box.innerHTML = `<details class="group mk-ctx"${open ? ' open' : ''}><summary>${icon('down', 14)}<b>${esc(tr('Card data', 'ข้อมูลในการ์ด'))}</b>
-      <span class="muted small">${esc(shown.map(([h]) => h).join(' · '))} — ${esc(whose)}</span></summary>
-    <div class="mk-ctx-body">${shown.map(([h, rows]) => `<section><h4>${esc(h)}</h4><dl class="kv">${rows}</dl></section>`).join('')}</div></details>`;
-  box.querySelector('details').ontoggle = (e) => { try { localStorage.setItem(CTX_KEY, e.target.open ? 'open' : 'closed'); } catch { /* private mode */ } };
+  const whose = p ? `<b>${esc(p.name || ref)}</b><span class="mk-side-ref">${esc(ref)}</span>` : `<b>${esc(ORGS.find((o) => o.code === st.org)?.en || st.org)}</b><span class="mk-side-ref">${esc(st.org)}</span>`;
+  st.cardHtml = parts.length ? `<p class="mk-side-who">${whose}</p>${parts.map(([h, rows]) => `<section><h4>${esc(h)}</h4><dl class="mk-kv">${rows}</dl></section>`).join('')}` : '';
+  side(el);
+}
+// The box the side bar goes in: the PDF editor (.mk) or Word / Excel editor (.oe), else the page's editor area.
+const sideHost = (el) => { const root = $('[data-root]', el); return root?.querySelector(':scope > .mk, :scope > .oe') || root; };
+// Called whenever the editor area or the header buttons are drawn again.
+function side(el) {
+  if (!st || !el?.isConnected) return;
+  const host = sideHost(el); if (!host) return;
+  el.querySelectorAll('.mk-side').forEach((x) => { if (x.parentElement !== host) x.remove(); });
+  let box = host.querySelector(':scope > .mk-side');
+  if (!st.cardHtml) { box?.remove(); el.querySelectorAll('[data-card]').forEach((b) => b.remove()); host.classList.remove('has-side'); return; }
+  if (!box) {
+    box = document.createElement('aside'); box.className = 'mk-side'; box.id = 'mk-side'; box.setAttribute('aria-label', CARD());
+    host.append(box);
+  }
+  box.innerHTML = `<div class="mk-side-head"><h3>${CARD_IC}${esc(CARD())}</h3><button type="button" class="mk-side-x" data-side-x title="${esc(tr('Close', 'ปิด'))}" aria-label="${esc(tr('Close card data', 'ปิดข้อมูลในการ์ด'))}">${X_IC}</button></div>
+    <div class="mk-side-body">${st.cardHtml}</div>`;
+  box.querySelector('[data-side-x]').onclick = () => setSide(el, false, true);
+  const actions = $('[data-actions]', el);
+  if (actions && !actions.querySelector('[data-card]')) actions.insertAdjacentHTML('afterbegin', `<button type="button" class="btn plain" data-card aria-controls="mk-side">${CARD_IC}${esc(CARD())}</button>`);
+  const help = host.querySelector('#mk-help'); // the PDF bar: also there in full screen
+  if (help && !host.querySelector('#mk-card')) help.insertAdjacentHTML('beforebegin', `<button type="button" id="mk-card" class="vt-ic" data-card aria-controls="mk-side" title="${esc(CARD())}" aria-label="${esc(CARD())}">${CARD_IC}</button>`);
+  el.querySelectorAll('[data-card]').forEach((b) => { b.onclick = () => setSide(el, box.hidden, true); });
+  setSide(el, sideWanted(), false);
+}
+function setSide(el, on, byUser) {
+  const host = sideHost(el); const box = host?.querySelector(':scope > .mk-side'); if (!box) return;
+  box.hidden = !on; host.classList.toggle('has-side', on);
+  const bar = host.matches('.oe') && host.querySelector(':scope > .oe-bar'); // Word / Excel: under their bar (it wraps)
+  if (bar && on) box.style.top = `${bar.offsetHeight + 8}px`;
+  el.querySelectorAll('[data-card]').forEach((b) => { b.setAttribute('aria-expanded', String(on)); b.classList.toggle('on', on); });
+  if (!byUser) return;
+  keepSide(on);
+  (on ? box.querySelector('[data-side-x]') : host.querySelector('#mk-card') || el.querySelector('[data-card]'))?.focus({ preventScroll: true });
 }
 // This device's copy of the organization first (instant), then the server's.
 async function loadCardData(el) {
@@ -117,6 +150,16 @@ async function loadCardData(el) {
   cardData(el, peek('org', body));
   try { cardData(el, await cached('org', body)); } catch { /* the device copy stays */ }
 }
+
+// "?" on the PDF bar (v2.18.1): tips for this site's PDF editor (Edit text and OCR are off here).
+const pdfTips = () => `<ul>
+  <li>${tr('Tools: <b>Text box</b>, <b>Highlight</b>, <b>Draw</b>, <b>Line</b>, <b>Arrow</b>, <b>Rectangle</b>. Hold <kbd>Shift</kbd> for straight lines and squares.', 'เครื่องมือ: <b>กล่องข้อความ</b> <b>ไฮไลต์</b> <b>วาด</b> <b>เส้น</b> <b>ลูกศร</b> <b>สี่เหลี่ยม</b> กด <kbd>Shift</kbd> ค้างไว้เพื่อให้ได้เส้นตรงและสี่เหลี่ยมจัตุรัส')}</li>
+  <li>${tr('<b>Select</b> a mark to move it, change its width or colour, or delete it.', '<b>เลือก</b> เครื่องหมายเพื่อย้าย เปลี่ยนความหนาหรือสี หรือลบ')}</li>
+  <li>${tr('In a text box: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> strikethrough; <code>--&gt;</code> gives → and <code>==&gt;</code> gives ➜.', 'ในกล่องข้อความ: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> และ <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> ขีดฆ่า พิมพ์ <code>--&gt;</code> ได้ → และ <code>==&gt;</code> ได้ ➜')}</li>
+  <li>${tr('Zoom with <kbd>Ctrl</kbd> + mouse wheel, a pinch, or − / +. Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, redo <kbd>Ctrl</kbd>+<kbd>Y</kbd>.', 'ซูมด้วย <kbd>Ctrl</kbd> + ล้อเมาส์ ใช้สองนิ้ว หรือปุ่ม − / + เลิกทำ <kbd>Ctrl</kbd>+<kbd>Z</kbd> ทำซ้ำ <kbd>Ctrl</kbd>+<kbd>Y</kbd>')}</li>
+  <li>${tr('The card button (beside "?") opens the <b>Card data</b> side bar: this card’s Pre-pitch and Pitching answers. × closes it.', 'ปุ่มการ์ด (ข้าง "?") เปิดแถบ <b>ข้อมูลในการ์ด</b>: คำตอบก่อนการนำเสนอและการนำเสนอของการ์ดนี้ กด × เพื่อปิด')}</li>
+  <li>${tr('Full screen: the button beside the bin. <kbd>Esc</kbd> or the same button goes back. <b>Save</b> and <b>Save and quit</b> are at the top of the page, outside full screen.', 'เต็มจอ: ปุ่มข้างถังขยะ กด <kbd>Esc</kbd> หรือปุ่มเดิมเพื่อออก ปุ่ม <b>บันทึก</b> และ <b>บันทึกและออก</b> อยู่ด้านบนของหน้า นอกโหมดเต็มจอ')}</li>
+</ul>`;
 
 const status = (el, html) => { $('[data-status]', el).innerHTML = html; foot(el); };
 // Under the editor (v2.13): the last save of this file on the site (the slot's file: when, by whom), and the file
@@ -189,6 +232,8 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
     ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
     <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
+  const help = el.querySelector('#mk-help'); if (help) helpPop(help, pdfTips());
+  side(el);
 }
 
 // The organization page this tab goes back to: its kept copy gets the saved card at once (no flash of the old one),
@@ -284,6 +329,7 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
     ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
     <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
+  side(el);
 }
 
 // "Draft from this device, saved <when>" (flagged when the original changed since), or how edits are kept.
@@ -352,6 +398,7 @@ async function openGoogle(el, { id = st.id, out = null, note = '' } = {}) {
     ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
     <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
+  side(el);
 }
 
 // Google copy: "Last edited <when> by <who>" (Google's own record), or "Not edited yet" while it equals the original.
@@ -442,7 +489,7 @@ async function toCard(f, prog) {
   const out = await uploadToCard(f, where, st.slot, st.org, prog);
   st.card = out.pitch || out.orgPitch ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
   keepCard(st.card);
-  cardData(document.querySelector('.markup-page'), peek('org', { ref: st.org }));
+  cardData(document.querySelector('.markup-page'), peek('org', { ref: st.org })); // the saved card at once
   return out.file;
 }
 
@@ -654,6 +701,7 @@ function readOnlyActions(el) {
   $('[data-actions]', el).onclick = (e) => {
     if (e.target.closest('[data-view]')) openPreview({ preview: previewUrl(st.id), view: viewUrl(st.id), dl: downloadUrl(st.id), title: st.name });
   };
+  side(el);
 }
 
 // Back from the background (iPad): the editor beats at once (and finds out if someone took over); a waiting page
