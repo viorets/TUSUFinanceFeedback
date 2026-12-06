@@ -1,7 +1,7 @@
 // Pieces shared by the three detail tabs: the project card top, the read-only calendar, file links, the pitching
 // slot and the progress banner (unfinished projects + the "unfinished only" filter).
 import { tr, locale } from './i18n.js';
-import { esc, icon, num2 } from './ui.js';
+import { esc, icon, num2, moneyOr, dateTimeFmt } from './ui.js';
 import { downloadUrl, viewUrl, previewUrl, fileId } from './api.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -282,3 +282,34 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   document.querySelector(`.pcard[data-ref="${CSS.escape(j.dataset.jump)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
+
+/* ---------- a card's saved data, read only (v2.18) ---------- */
+// The Pitching tab's "Show Pre-pitch data" and the Edit page's "Card data" panel draw the same rows.
+const yesNo = (v) => (v === 'Yes' ? tr('Yes', 'ใช่') : v === 'No' ? tr('No', 'ไม่') : '—');
+const multi = (s) => (s ? esc(s).replace(/\n/g, '<br>') : '—');
+const kvRow = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
+const has = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length);
+// A project's Pre-pitch answers (d.pre[ref]).
+export const preRows = (x = {}) => [
+  kvRow(tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ'), esc(moneyOr(x.approvedBudget))),
+  kvRow(tr('Approved project .docx?', 'อนุมัติไฟล์โครงการ .docx?'), `${esc(yesNo(x.docxOk))} ${fileChip(x.docxFile)}`),
+  kvRow(tr('Approved project PDF?', 'อนุมัติไฟล์โครงการ PDF?'), `${esc(yesNo(x.pdfOk))} ${fileChip(x.pdfFile)}`),
+  kvRow(tr('Note', 'บันทึก'), multi(x.note)),
+  kvRow(tr('Documents', 'เอกสาร'), (x.docs || []).map((f) => fileChip(f)).join(' ') || '—'),
+].join('');
+// The organization's budget-form feedback (d.orgPre).
+export const orgPreRows = (x = {}) => kvRow(tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ'), `${multi(x.note)} ${fileChip(x.file)}`);
+// A project's Pitching answers (d.pitch[ref]).
+export const pitchRows = (x = {}, nameOf = (e) => e) => [
+  kvRow(tr('Summary', 'สรุป'), multi(x.summary)),
+  kvRow(tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย'), esc(moneyOr(x.finalBudget))),
+  kvRow(tr('Noted documents', 'เอกสารบันทึก'), (x.noted || []).map((f) => fileChip(f)).join(' ') || '—'),
+  ...(x.finished ? [kvRow(tr('Finished', 'เสร็จสิ้น'), esc(tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(x.finished.at), who: nameOf(x.finished.by) })))] : []),
+].join('');
+// The organization's Correct Excel file (d.orgPitch).
+export const orgPitchRows = (x = {}) => kvRow(tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข'), fileChip(x.file) || '—');
+// Whether anything was saved: the panel shows a part only when it has data.
+export const hasPre = (x) => !!x && ['approvedBudget', 'docxOk', 'pdfOk', 'note', 'docs', 'docxFile', 'pdfFile'].some((k) => has(x[k]?.id ?? x[k]));
+export const hasOrgPre = (x) => !!x && (has(x.note) || !!x.file?.id);
+export const hasPitch = (x) => !!x && (has(x.summary) || has(x.finalBudget) || has(x.noted) || !!x.finished);
+export const hasOrgPitch = (x) => !!x?.file?.id;

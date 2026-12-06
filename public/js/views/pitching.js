@@ -5,9 +5,9 @@
 // required question unanswered (project.js). Every save and upload runs in a progress window (busy); a save that
 // can't reach the server is kept on this device and shows "Pending" until it is sent (api.save).
 import { tr } from '../i18n.js';
-import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, busy, errorBox, moneyOr } from '../ui.js';
+import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, busy, errorBox } from '../ui.js';
 import { save as send, upload, forget, call } from '../api.js';
-import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, UNFINISHED } from '../project.js';
+import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, UNFINISHED, preRows, orgPreRows } from '../project.js';
 
 // "Show Pre-pitch data" (v2.12): each card also shows its Pre-pitch notes, read only. Kept on this device.
 // "Show Pre-pitch data" (v2.13): one toggle per project card (and one for the Correct Excel box, key 'xl'); open ones
@@ -195,24 +195,15 @@ async function setFinished(ref, finished, btn) {
 }
 
 // Pre-pitch notes, read only (shown with "Show Pre-pitch data").
-const yesNo = (v) => (v === 'Yes' ? tr('Yes', 'ใช่') : v === 'No' ? tr('No', 'ไม่') : '—');
 const preToggle = (key) => `<button type="button" class="btn plain pre-toggle" data-pre-toggle="${esc(key)}" aria-expanded="${openPre.has(key)}">${icon('down', 14)}${openPre.has(key)
   ? tr('Hide Pre-pitch data', 'ซ่อนข้อมูลก่อนการนำเสนอ') : tr('Show Pre-pitch data', 'แสดงข้อมูลก่อนการนำเสนอ')}</button>`;
 function prePeek(ref) {
   if (!openPre.has(ref)) return preToggle(ref);
-  const x = st.d.pre?.[ref] || {};
-  const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
-  return `${preToggle(ref)}<div class="fb pre-peek"><h4>${tr('Pre-pitch data', 'ข้อมูลก่อนการนำเสนอ')}</h4><dl class="kv">
-    ${row(tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ'), esc(moneyOr(x.approvedBudget)))}
-    ${row(tr('Approved project .docx?', 'อนุมัติไฟล์โครงการ .docx?'), `${esc(yesNo(x.docxOk))} ${fileChip(x.docxFile)}`)}
-    ${row(tr('Approved project PDF?', 'อนุมัติไฟล์โครงการ PDF?'), `${esc(yesNo(x.pdfOk))} ${fileChip(x.pdfFile)}`)}
-    ${row(tr('Note', 'บันทึก'), x.note ? esc(x.note).replace(/\n/g, '<br>') : '—')}
-    ${row(tr('Documents', 'เอกสาร'), (x.docs || []).map(fileChip).join(' ') || '—')}</dl></div>`;
+  return `${preToggle(ref)}<div class="fb pre-peek"><h4>${tr('Pre-pitch data', 'ข้อมูลก่อนการนำเสนอ')}</h4><dl class="kv">${preRows(st.d.pre?.[ref])}</dl></div>`;
 }
 function preForm() {
   if (!openPre.has('xl')) return preToggle('xl');
-  const x = st.d.orgPre || {};
-  return `${preToggle('xl')}<dl class="kv pre-peek"><dt>${tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ')}</dt><dd>${x.note ? esc(x.note).replace(/\n/g, '<br>') : '—'} ${fileChip(x.file)}</dd></dl>`;
+  return `${preToggle('xl')}<dl class="kv pre-peek">${orgPreRows(st.d.orgPre)}</dl>`;
 }
 
 const savedLine = (s) => (s?.pending ? `<span class="pill orange">${tr('Pending', 'รอส่ง')}</span> ${tr('Kept on this device; it is sent when the server can be reached', 'เก็บไว้ในเครื่องนี้ จะส่งเมื่อติดต่อเซิร์ฟเวอร์ได้')}`

@@ -18,8 +18,8 @@
 // one Google copy made from that saved file; No, or no answer within a minute, leaves them read-only.
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, busy, errorBox, confirmBox, dialog, dateTimeFmt } from '../ui.js';
-import { call, upload, uploadToCard, previewUrl, viewUrl, downloadUrl, forget, peek, remember } from '../api.js';
-import { sendMarked, openPreview } from '../project.js';
+import { call, cached, upload, uploadToCard, previewUrl, viewUrl, downloadUrl, forget, peek, remember } from '../api.js';
+import { sendMarked, openPreview, preRows, orgPreRows, pitchRows, orgPitchRows, hasPre, hasOrgPre, hasPitch, hasOrgPitch } from '../project.js';
 import { ORGS } from '../masterdata.js';
 import { idToken } from '../firebase.js';
 import { MARKUP_FONTS } from '../markup-fonts.js';
@@ -76,10 +76,46 @@ export async function render(el, ctx, route) {
   el.innerHTML = `<a class="btn plain back" href="${esc(orgHref())}">${icon('back', 18)}${esc(tr('Back to {org}', 'กลับไปที่ {org}', { org: orgName }))}</a>
     <div class="mk-head group"><span class="grow"><b data-name>${esc(tr('Opening…', 'กำลังเปิด…'))}</b>
       <small class="muted" data-status></small></span>
-    <span class="actions" data-actions></span></div><div class="mk-root" data-root><p class="muted">${esc(tr('Loading the file…', 'กำลังโหลดไฟล์…'))}</p></div>
+    <span class="actions" data-actions></span></div><div data-ctx hidden></div><div class="mk-root" data-root><p class="muted">${esc(tr('Loading the file…', 'กำลังโหลดไฟล์…'))}</p></div>
     <p class="mk-foot muted small" data-foot></p>`;
+  loadCardData(el); // alongside the file: never holds the editor up
   if (st.kind === 'pdf') await openPdf(el);
   else await openOffice(el);
+}
+
+// ---------- card data (v2.18) ----------
+// Above every editor (PDF, Word, Excel, Google copy): the card's saved answers, read only, so the feedback is in view
+// while marking up. A project card (pre:<ref> / noted:<ref>): its Pre-pitch and Pitching answers. The organization's
+// boxes (form / xl): the budget-form feedback and the Correct Excel file. Only parts with data show; none = no panel.
+// Not tied to the phase switches, so it still shows once Pre-pitch is switched off. Open or collapsed is kept on
+// this device for every editor.
+const CTX_KEY = 'markup:cardData';
+const ctxOpen = () => { try { return localStorage.getItem(CTX_KEY) !== 'closed'; } catch { return true; } };
+function cardData(el, d) {
+  const box = $('[data-ctx]', el);
+  if (!box || !d || !st) return;
+  const ref = String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1];
+  const parts = ref
+    ? [hasPre(d.pre?.[ref]) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), preRows(d.pre[ref])],
+      hasPitch(d.pitch?.[ref]) && [tr('Pitching', 'การนำเสนอ'), pitchRows(d.pitch[ref], (e) => st.ctx.nameOf(e) || e)]]
+    : [hasOrgPre(d.orgPre) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), orgPreRows(d.orgPre)],
+      hasOrgPitch(d.orgPitch) && [tr('Pitching', 'การนำเสนอ'), orgPitchRows(d.orgPitch)]];
+  const shown = parts.filter(Boolean);
+  box.hidden = !shown.length;
+  if (!shown.length) { box.innerHTML = ''; return; }
+  const p = ref && d.projects?.find((x) => x.ref === ref);
+  const whose = p ? `${p.name || ref} · ${ref}` : tr('Organization {code}', 'องค์กร {code}', { code: st.org });
+  const open = box.querySelector('details') ? box.querySelector('details').open : ctxOpen();
+  box.innerHTML = `<details class="group mk-ctx"${open ? ' open' : ''}><summary>${icon('down', 14)}<b>${esc(tr('Card data', 'ข้อมูลในการ์ด'))}</b>
+      <span class="muted small">${esc(shown.map(([h]) => h).join(' · '))} — ${esc(whose)}</span></summary>
+    <div class="mk-ctx-body">${shown.map(([h, rows]) => `<section><h4>${esc(h)}</h4><dl class="kv">${rows}</dl></section>`).join('')}</div></details>`;
+  box.querySelector('details').ontoggle = (e) => { try { localStorage.setItem(CTX_KEY, e.target.open ? 'open' : 'closed'); } catch { /* private mode */ } };
+}
+// This device's copy of the organization first (instant), then the server's.
+async function loadCardData(el) {
+  const body = { ref: st.org };
+  cardData(el, peek('org', body));
+  try { cardData(el, await cached('org', body)); } catch { /* the device copy stays */ }
 }
 
 const status = (el, html) => { $('[data-status]', el).innerHTML = html; foot(el); };
@@ -406,6 +442,7 @@ async function toCard(f, prog) {
   const out = await uploadToCard(f, where, st.slot, st.org, prog);
   st.card = out.pitch || out.orgPitch ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
   keepCard(st.card);
+  cardData(document.querySelector('.markup-page'), peek('org', { ref: st.org }));
   return out.file;
 }
 
