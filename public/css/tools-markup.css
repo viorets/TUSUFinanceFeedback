@@ -1,3 +1,4 @@
+/* Copied from TUSUFinanceteamTools origin/main public/css/markup.css (Feedback v2.19). */
 /* PDF markup editor (js/pdf-markup.js). Text box font: LINE Seed Sans TH (public/fonts, SIL Open Font License). */
 @font-face { font-family: "LINE Seed Sans TH"; src: url("../fonts/LINESeedSansTH_Rg.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 /* TH Sarabun New / PSK (SIPA): the same files are embedded in exported PDFs (js/pdf-realtext.js). A computer that has
@@ -17,10 +18,10 @@
 .mk { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--surface-2, #e8eef0); }
 .mk-bar { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px;
   font-size: 14px; border-radius: 16px; }
-.mk-tools { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 22px; background: var(--tint, rgba(43, 171, 194, .12)); }
+.mk-tools { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-radius: 22px; background: var(--tint, rgba(43, 171, 194, .12)); }
 .mk-bar button { border: 0; font: inherit; font-size: 14px; min-height: 40px; padding: 6px 14px; border-radius: 980px; cursor: pointer; color: var(--ink, #1d1d1f); background: var(--tint, rgba(43, 171, 194, .12)); }
 .mk-tools button { background: none; }
-.mk-bar button[aria-pressed="true"] { background: var(--primary, #006371); color: var(--on-primary, #fff); }
+.mk-bar button[aria-pressed="true"] { background: var(--primary-fill, #006371); color: var(--on-primary, #fff); }
 .mk-bar button:disabled { opacity: .4; cursor: default; }
 .mk-bar button:focus-visible { outline: 2px solid var(--accent, #2babc2); outline-offset: 1px; }
 .mk-bar .mk-addf { padding: 6px 12px; min-width: 40px; } /* add a font from this computer */
@@ -31,16 +32,29 @@
 /* Controls for the tool in use: text, highlight, shape (data-mode, set by the editor). */
 .mk-g { display: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mk[data-mode="text"] :is(.mk-g-text, .mk-g-color, .mk-g-hl), .mk[data-mode="highlight"] .mk-g-hl, .mk[data-mode="shape"] :is(.mk-g-shape, .mk-g-color) { display: flex; }
+/* Tables: the table group, and the font and text size (the text formatting buttons are for text boxes). */
+.mk[data-mode="table"] :is(.mk-g-table, .mk-g-text) { display: flex; }
+.mk[data-mode="table"] .mk-g-text :is(.mk-fmt, .mk-list, .mk-align) { display: none; }
+.mk-topts { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.mk-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2, #3a3a3c); min-height: 40px; }
+.mk-chk input { width: 18px; height: 18px; accent-color: var(--primary, #006371); }
+.mk-trc { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 /* "Highlight selection" (touch and Pencil select first): only with the Highlight tool. */
 .mk:not([data-tool="highlight"]) .mk-hl-btn { display: none; }
 .mk-ctl { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2, #3a3a3c); }
 .mk-ctl > span { display: flex; align-items: center; gap: 8px; }
+/* Recent colours beside the colour box: round swatches (32px to tap). */
+.mk-recent { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 4px; }
+.mk-bar .mk-sw { width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); cursor: pointer; }
+.mk-bar .mk-sw:focus-visible { outline: 2px solid var(--accent, #2babc2); outline-offset: 2px; }
 .mk-ctl input[type=range] { width: 110px; accent-color: var(--primary, #006371); }
 .mk-ctl input[type=color] { flex: none; width: 36px; height: 32px; padding: 0; border: 1px solid rgba(0, 0, 0, .15); border-radius: 6px; background: none; }
 .mk-ctl output { min-width: 2.8em; text-align: right; font-variant-numeric: tabular-nums; }
 .mk-ctl select, .mk-ctl input[type=number] { box-sizing: border-box; font: inherit; font-size: 16px; padding: 4px 6px; border: 1px solid var(--border-strong, rgba(0, 0, 0, .15)); border-radius: 6px; background: var(--surface, #fff); color: var(--ink, #1d1d1f); }
 .mk-ctl input[type=number] { width: 4.5em; }
 .mk-fmt { display: inline-grid; grid-template-columns: repeat(5, 40px); gap: 4px; }
+.mk-fmt.mk-align { grid-template-columns: repeat(3, 40px); }
+.mk-fmt.mk-list { grid-template-columns: repeat(2, 40px); }
 .mk-bar .mk-fmt button { padding: 0; font-size: 16px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; }
 .mk-fmt [data-fmt="bold"] { font-weight: 700; }
 .mk-fmt [data-fmt="italic"] { font-style: italic; font-family: Georgia, serif; }
@@ -57,6 +71,9 @@
 .mk-page { position: relative; flex: none; margin: 0 auto; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .12); touch-action: pan-x pan-y; }
 /* Touch (iPad, v2.13): no scrolling while drawing or when a finger starts on a text box or mark. */
 .mk:is([data-tool=pen], [data-tool=line], [data-tool=arrow], [data-tool=rect]) .mk-page, .mk[data-tool=select] :is(.mk-box, .mk-mark) { touch-action: none; }
+/* iPad: a resting palm or an Apple Pencil held still while drawing or selecting must not select the PDF's text or the
+   whole page, nor open the Copy callout. An open text box still selects (.mk-box.editing). */
+.mk:is([data-tool=select], [data-tool=pen], [data-tool=line], [data-tool=arrow], [data-tool=rect]) .mk-pages { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .mk-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mk-svg, .mk-hls, .mk-boxes { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Highlights: own layer, multiplied with the page, so the paper takes the colour and the ink stays dark. */
@@ -66,6 +83,12 @@
 .mk[data-tool="select"] .mk-mark * { pointer-events: visiblePainted; }
 .mk-mark line, .mk-mark polyline, .mk-mark rect:not(.mk-hl) { stroke-opacity: 1; }
 .mk-mark.on { filter: drop-shadow(0 0 2px #2babc2) drop-shadow(0 0 2px #2babc2); }
+/* Select: the resize handle at the picked mark's corner (a 32px touch target around a 12px dot) and the hold menu. */
+.mk-handle { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; pointer-events: auto; touch-action: none; cursor: nwse-resize; z-index: 6; }
+.mk-handle::after { content: ""; position: absolute; inset: 10px; border-radius: 50%; background: #fff; border: 2px solid #2babc2; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.mk-menu { position: absolute; z-index: 20; display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--surface, #fff); color: var(--ink, #1d1d1f); box-shadow: 0 6px 20px rgba(0, 0, 0, .22); border: 1px solid var(--border, #d5e3e9); }
+.mk-menu button { border: 0; font: inherit; font-size: 15px; min-height: 40px; padding: 6px 14px; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
+.mk-menu button:hover, .mk-menu button:focus-visible { background: var(--tint, rgba(43, 171, 194, .12)); outline: none; }
 
 /* Text boxes: rich text (b, i, u, strike, highlighted spans). */
 .mk-boxes { z-index: 2; pointer-events: none; }
@@ -75,6 +98,17 @@
 .mk-box.on, .mk-box.editing { outline: 1px dashed #2babc2; outline-offset: 2px; } /* only on screen; never in the saved file */
 .mk[data-tool="text"] .mk-box { cursor: text; }
 .mk .mk-box.editing { cursor: text; -webkit-user-select: text; user-select: text; touch-action: auto; }
+/* Tables on the page: cells laid out like the Excel to Word table (js/word-table.js); only on screen the outline. */
+.mk-table { position: absolute; pointer-events: auto; cursor: move; -webkit-user-select: none; user-select: none; }
+.mk-table table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.mk-table td { vertical-align: top; overflow-wrap: anywhere; }
+.mk-tc { min-height: 1lh; white-space: pre-wrap; outline: none; }
+.mk-table.on, .mk-table.editing { outline: 1px dashed #2babc2; outline-offset: 3px; }
+.mk .mk-table.editing { cursor: text; }
+.mk .mk-table.editing .mk-tc { cursor: text; -webkit-user-select: text; user-select: text; touch-action: auto; }
+.mk-table.editing .mk-tc:focus { box-shadow: inset 0 0 0 2px rgba(43, 171, 194, .6); }
+.mk[data-tool=select] .mk-table, .mk[data-tool=table] .mk-table:not(.editing) { touch-action: none; }
+.mk[data-tool="table"] .mk-page { cursor: copy; }
 
 /* pdf.js text layer: invisible text over the page, selectable only with the Highlight tool. */
 .textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; opacity: 1; pointer-events: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; z-index: 1; }
@@ -94,11 +128,11 @@
 .markup-page .mk-head .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .markup-page .mk-root { height: calc(100dvh - var(--chrome-h, 120px) - 150px); min-height: 440px; border-radius: 14px; overflow: hidden; }
 .markup-page .mk-root:has(.mk-steps) { height: auto; min-height: 0; overflow: visible; }
-.mk-steps ol { margin: 0 0 12px; padding-left: 22px; line-height: 1.6; }
+.mk-steps ol { margin: 0 0 12px; padding-left: 24px; line-height: 1.6; }
 .mk-steps li + li { margin-top: 10px; }
 .notice.orange { align-items: center; flex-wrap: wrap; background: rgba(255, 159, 10, .12); border: 1px solid rgba(255, 159, 10, .4); }
 .notice .grow { flex: 1; min-width: 200px; }
-.mk-steps { padding: 18px 22px; }
+.mk-steps { padding: 18px 24px; }
 .mk-steps .ic { vertical-align: -2px; }
 .mk-lock { display: flex; gap: 6px; align-items: center; }
 
@@ -111,9 +145,45 @@
 .mk-caution svg { flex: none; }
 .mk[data-tool="edit"] .mk-caution { display: flex; }
 /* Edit text: Edit / Markup (what new text looks like), beside the caution line */
-.mk-emode { display: none; padding: 3px; border-radius: 980px; background: var(--tint, rgba(43, 171, 194, .12)); }
+.mk-emode { display: none; padding: 4px; border-radius: 980px; background: var(--tint, rgba(43, 171, 194, .12)); }
 .mk[data-tool="edit"] .mk-emode { display: inline-flex; }
 .mk-bar .mk-emode button { background: none; min-height: 34px; padding: 4px 14px; }
-.mk-bar .mk-emode button[aria-pressed="true"] { background: var(--primary, #006371); color: var(--on-primary, #fff); }
+.mk-bar .mk-emode button[aria-pressed="true"] { background: var(--primary-fill, #006371); color: var(--on-primary, #fff); }
 :root[data-mode="dark"] .mk-caution { color: #fcd34d; background: rgba(251, 191, 36, .14); }
 @media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .mk-caution { color: #fcd34d; background: rgba(251, 191, 36, .14); } }
+
+#mk-check[aria-expanded="true"] { background: var(--tint); color: var(--primary-text); }
+/* A page a finding points to: a short ring, so the eye finds it after the scroll. */
+.mk-page.mk-flash { animation: mk-flash 1.4s var(--ease-out, ease-out); }
+/* A match from Find in files, marked on the page for a few seconds (the text layer's own text stays see-through) */
+.mk-page .textLayer span.mk-hit { background: rgba(250, 204, 21, .55); border-radius: 2px; box-shadow: 0 0 0 2px rgba(250, 204, 21, .55); }
+@keyframes mk-flash { 0%, 40% { box-shadow: 0 0 0 4px var(--accent), 0 2px 10px rgba(0, 0, 0, .12); } 100% { box-shadow: 0 2px 10px rgba(0, 0, 0, .12); } }
+
+/* Stamp and sign: add an image, recent images (kept in this browser), then tap the page */
+.mk[data-mode="stamp"] .mk-g-stamp { display: flex; }
+.mk-stadd { white-space: nowrap; }
+.mk-stamps { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.mk-st { position: relative; display: inline-flex; }
+.mk-bar .mk-stpick { display: grid; place-items: center; width: 64px; height: 44px; min-height: 0; padding: 2px; border: 1px solid var(--border, #d5e3e9); border-radius: 8px; background: #fff; cursor: pointer; }
+.mk-stpick img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.mk-bar .mk-stpick[aria-pressed="true"] { border-color: var(--primary, #1b4965); box-shadow: 0 0 0 2px var(--accent, #2babc2); }
+.mk-bar .mk-stdel { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--border, #d5e3e9); background: var(--surface, #fff); color: var(--ink, #1b4965); font-size: 14px; line-height: 1; cursor: pointer; }
+.mk-bar .mk-stdel::before { content: ""; position: absolute; inset: -10px; } /* a 44 px target around the small × */
+.mk-sthint { font-size: 13px; color: var(--ink-2, #3d5a6c); }
+.mk[data-tool="stamp"] .mk-page { cursor: copy; }
+
+/* Form fields of the PDF, filled in on the page (Select tool). The page is white paper in both modes. */
+.mk-form { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.mk[data-tool="select"] .mk-ff:not(:disabled) { pointer-events: auto; }
+.mk-page .mk-ff { position: absolute; box-sizing: border-box; margin: 0; min-height: 0; padding: 0 calc(2px * var(--scale-factor, 1)); border: 1px solid rgba(27, 73, 101, .35); border-radius: 2px; background: rgba(204, 223, 255, .55); color: #000; font-family: "Sarabun", "TH Sarabun New", sans-serif; line-height: 1.15; letter-spacing: 0; }
+.mk-page textarea.mk-ff { resize: none; padding-top: 1px; overflow: hidden; }
+.mk-page .mk-ff:focus { outline: 2px solid #2babc2; outline-offset: 0; background: rgba(255, 255, 255, .92); }
+.mk-page .mk-ff { height: var(--ff-h); font-size: var(--ff-size); }
+/* iPad Safari zooms the page into a field with text under 16 px: while typing on a touch screen, the text is 16 px
+   and the box grows to hold it; on blur it goes back to the PDF's size. */
+@media (pointer: coarse) {
+  .mk-page .mk-ff:is(input[type="text"], textarea, select):focus { font-size: max(16px, var(--ff-size)); height: max(var(--ff-h), 1.35em); z-index: 2; }
+}
+.mk-page .mk-ff:disabled { background: transparent; border-color: transparent; color: #000; opacity: 1; }
+.mk-page :is(.mk-ff-check, .mk-ff-radio) { padding: 0; accent-color: #1b4965; cursor: pointer; }
+.mk:not([data-tool="select"]) .mk-ff { background: rgba(204, 223, 255, .3); }

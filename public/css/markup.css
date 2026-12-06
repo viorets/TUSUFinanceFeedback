@@ -55,7 +55,14 @@
 .mk-kv dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .mk-kv .fchip { margin: 4px 6px 0 0; max-width: 100%; }
 .mk-kv .fchip a { overflow-wrap: anywhere; }
-@media (min-width: 1000px) { .mk.has-side .mk-pages { padding-right: 364px; } .oe.has-side > .oe-scroll { margin-right: 356px; } }
+@media (min-width: 1000px) { .mk.has-side:not(.side-free) .mk-pages { padding-right: 364px; } .oe.has-side:not(.side-free) > .oe-scroll { margin-right: 356px; } }
+/* v2.19: the side bar can be moved by its header (js/views/markup.js dragSide); a moved one floats over the pages. */
+@media (min-width: 641px) {
+  .mk-side:not(.mk-root > .mk-side) .mk-side-head { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .mk-side-head:active { cursor: grabbing; }
+  .mk-side.moved { right: auto; bottom: auto; }
+}
+.mk-side-head:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; border-radius: 16px 16px 0 0; }
 [data-card].on { background: var(--fill2, rgba(43, 171, 194, .18)); }
 .mk-bar #mk-card.on { background: var(--teal); color: #fff; }
 @media (max-width: 640px) {
@@ -63,3 +70,8 @@
     padding-bottom: env(safe-area-inset-bottom, 0px); z-index: 10001; }
   .mk-root > .mk-side { position: static; height: auto; border-radius: 16px; border-bottom: 1px solid var(--sep); }
 }
+
+/* v2.19: the PDF bar's Open another file and Save draft on this device belong to Finance Team Tools; here the file comes from the card and marks are kept on this device as you go (Save puts them on the site). */
+.markup-page .mk-bar #mk-open, .markup-page .mk-bar #mk-draft { display: none; }
+/* the Excel ribbon's File > Open… (the file comes from the card) */
+.markup-page #xe-f-open { display: none; }

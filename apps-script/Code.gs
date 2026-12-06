@@ -71,7 +71,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.17';
+const CODE_VERSION = 'v2.19';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -375,7 +375,22 @@ function uploadDone_(req, user) {
 // The editor's Save (v2.17): with card (its slot) and cardOrg, the uploaded file also goes into its card in this same
 // call (saveMarked_, which checks the slot belongs to that organization), so Save needs one server call fewer.
 function intoCard_(req, user, out) {
-  return req.card ? Object.assign(out, saveMarked_({ org: req.cardOrg, slot: req.card, file: out.file }, user)) : out;
+  const done = req.card ? Object.assign(out, saveMarked_({ org: req.cardOrg, slot: req.card, file: out.file }, user)) : out;
+  logUnlocked_(req, user);
+  return done;
+}
+// v2.19: the Excel editor's "Unlock cells". The page sends the cells unlocked for that edit (unlocked: "Summary!D12:D14,
+// Notes!B5"); the saved file has them locked again. One row in the edit log of the organization's Excel box: the Correct
+// Excel file (purpose 'excel') in Pitching_Log, the budget form (purpose 'form') in PrePitch_Log. Append only; a page
+// from before v2.19 sends nothing, and nothing is written. Never fails the save: the file is already in place.
+function logUnlocked_(req, user) {
+  const lg = req.purpose === 'excel' ? 'Pitching_Log' : req.purpose === 'form' ? 'PrePitch_Log' : '';
+  const list = text_(String(req.unlocked == null ? '' : req.unlocked).trim().replace(/[^A-Za-z0-9!:,' _\-.()&฀-๿]/g, '?'), 2000);
+  if (!lg || !list) return;
+  try {
+    tab_(lg).appendRow([new Date(), user.email, '', org__(req.org).org, 'Unlocked cells', '', cell_(list)]);
+    bump_(lg);
+  } catch (e) { console.warn('logUnlocked_', e); }
 }
 
 function savePrePitch_(req, user) {

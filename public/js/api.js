@@ -109,11 +109,12 @@ const toBase64 = (blob) => new Promise((res, rej) => {
 // v2.9: the file goes straight from the browser to Google Drive (a resumable session the server opens in the
 // organization's folder), with no base64 and no Apps Script in between. If that route fails (network, or the
 // browser blocks it), the file goes the old way: base64 through the server.
-export const upload = async (file, where, onProgress) => (await send(file, where, {}, onProgress)).file;
+// more (v2.19): optional fields for the server, such as unlocked (the Excel editor's unlocked cells, for its log).
+export const upload = async (file, where, onProgress, more = {}) => (await send(file, where, more, onProgress)).file;
 // The editor's Save (v2.17): the same upload, and the server puts the file into its card in the same call
 // (card = the editor's slot, cardOrg = its organization). Resolves the server's answer: { file, pitch | orgPitch }; a
 // server from before v2.17 answers { file } only, and the caller saves the card itself.
-export const uploadToCard = (file, where, card, cardOrg, onProgress) => send(file, where, { card, cardOrg }, onProgress);
+export const uploadToCard = (file, where, card, cardOrg, onProgress, more = {}) => send(file, where, { ...more, card, cardOrg }, onProgress);
 async function send(file, { ref, org, purpose, only = '' }, extra, onProgress = () => {}) {
   const kind = (String(file.name).match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase();
   const fits = only === 'word' ? kind === 'docx' || kind === 'doc' : kind === 'doc' ? false

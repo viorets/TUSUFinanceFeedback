@@ -6,21 +6,7 @@
 .oe-note { font-size: 13px; color: #555; }
 .oe-scroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border-color, #d5dfe3); border-radius: 6px; background: #fff; }
 
-/* Excel grid: Excel's default font and gridlines; fixed column widths, text clipped at the cell edge. */
-.xe-table { border-collapse: collapse; table-layout: fixed; font-family: Calibri, "Segoe UI", sans-serif; font-size: 11pt; color: #000; background: #fff; }
-.xe-table th { position: sticky; top: 0; background: #eef3f6; color: #444; font: 12px "Segoe UI", sans-serif; padding: 2px 4px; border: 1px solid #c9d1d6; z-index: 1; overflow: hidden; }
-.xe-table tr th:first-child { position: sticky; left: 0; text-align: right; width: 40px; z-index: 1; }
-.xe-table .xe-corner { position: sticky; top: 0; left: 0; z-index: 2; width: 40px; background: #eef3f6; border: 1px solid #c9d1d6; }
-.xe-table td { border: 1px solid #e1e1e1; padding: 1px 4px; white-space: pre; vertical-align: bottom; overflow: hidden; text-overflow: clip; line-height: 1.25; }
-.xe-table td.xe-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-.xe-table .xe-hid { padding: 0; border: 0; font-size: 0; }
-.xe-table td[contenteditable]:focus { outline: 2px solid #1a7f45; outline-offset: -2px; white-space: pre-wrap; }
-.xe-table td.xe-locked { background-image: linear-gradient(rgba(0, 0, 0, .05), rgba(0, 0, 0, .05)); cursor: not-allowed; }
-.xe-table td.xe-changed { box-shadow: inset 3px 0 0 #e8a33d; }
-.xe-table td.xe-calc { animation: xe-flash 1.4s ease-out; } /* a result that just changed because of an edit */
-@keyframes xe-flash { from { background-color: #fff3c4; } }
-.xe-fx { flex-basis: 100%; display: flex; gap: 12px; min-height: 1.6em; padding: 4px 10px; border: 1px solid #dde5ea; border-radius: 6px; background: #f7f9fa; font: 13px Consolas, "Courier New", monospace; color: #006371; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.xe-fx b { min-width: 3.5em; color: #555; }
+/* Excel: css/tools-xlsx.css (the Finance Team Tools Excel editor, v2.19). */
 
 /* Word page: white page on grey, the document's own margins; paragraphs keep spaces and tabs. */
 .de-doc { background: #e9edf0; padding: 24px; }

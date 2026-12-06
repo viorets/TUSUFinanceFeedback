@@ -16,6 +16,11 @@
 // Who is editing (v2.13): one person at a time edits a .docx / .xlsx here (presence in Code.gs). Anyone else who
 // opens it waits while the editor is asked to share: Yes saves the editor's work to the site and moves everyone to
 // one Google copy made from that saved file; No, or no answer within a minute, leaves them read-only.
+// v2.19: PDF and Excel editors copied from TUSU Finance Team Tools. PDF: no Edit text; Sign, Table, Add page and form
+// filling off (extras); Check numbers (markup/pdf-check.js). Excel: ribbon editor with Formulas > Check (English
+// labels); Home > Unlock cells unlocks locked cells for this session, the save re-locks them and sends the list
+// (unlocked, logged by logUnlocked_ in Code.gs). The Card data side bar can be dragged (dragSide) and takes turns with
+// Check numbers at the right edge.
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, busy, errorBox, confirmBox, dialog, dateTimeFmt } from '../ui.js';
 import { call, cached, upload, uploadToCard, previewUrl, viewUrl, downloadUrl, forget, peek, remember } from '../api.js';
@@ -124,26 +129,89 @@ function side(el) {
     box = document.createElement('aside'); box.className = 'mk-side'; box.id = 'mk-side'; box.setAttribute('aria-label', CARD());
     host.append(box);
   }
-  box.innerHTML = `<div class="mk-side-head"><h3>${CARD_IC}${esc(CARD())}</h3><button type="button" class="mk-side-x" data-side-x title="${esc(tr('Close', 'ปิด'))}" aria-label="${esc(tr('Close card data', 'ปิดข้อมูลในการ์ด'))}">${X_IC}</button></div>
+  box.innerHTML = `<div class="mk-side-head" tabindex="0" title="${esc(MOVE())}" aria-label="${esc(MOVE())}"><h3>${CARD_IC}${esc(CARD())}</h3><button type="button" class="mk-side-x" data-side-x title="${esc(tr('Close', 'ปิด'))}" aria-label="${esc(tr('Close card data', 'ปิดข้อมูลในการ์ด'))}">${X_IC}</button></div>
     <div class="mk-side-body">${st.cardHtml}</div>`;
   box.querySelector('[data-side-x]').onclick = () => setSide(el, false, true);
+  dragSide(host, box);
   const actions = $('[data-actions]', el);
   if (actions && !actions.querySelector('[data-card]')) actions.insertAdjacentHTML('afterbegin', `<button type="button" class="btn plain" data-card aria-controls="mk-side">${CARD_IC}${esc(CARD())}</button>`);
   const help = host.querySelector('#mk-help'); // the PDF bar: also there in full screen
   if (help && !host.querySelector('#mk-card')) help.insertAdjacentHTML('beforebegin', `<button type="button" id="mk-card" class="vt-ic" data-card aria-controls="mk-side" title="${esc(CARD())}" aria-label="${esc(CARD())}">${CARD_IC}</button>`);
   el.querySelectorAll('[data-card]').forEach((b) => { b.onclick = () => setSide(el, box.hidden, true); });
+  shareEdge(el, host);
   setSide(el, sideWanted(), false);
+}
+// The right edge is shared (v2.19): Card data, and the editors' own panels (.vt-side: Number check in the PDF editor,
+// Formulas > Check in Excel). Opening one closes the other; closing a panel for Card data keeps the reader's choice.
+function shareEdge(el, host) {
+  if (host.dataset.edge) return; host.dataset.edge = '1';
+  new MutationObserver((list) => {
+    const shown = (n) => n.matches?.('.vt-side') && !n.hidden;
+    const opened = list.some((m) => (m.type === 'attributes' ? shown(m.target) : [...m.addedNodes].some(shown)));
+    if (opened && !host.querySelector(':scope > .mk-side')?.hidden) setSide(el, false, false);
+  }).observe(host, { subtree: true, attributes: true, attributeFilter: ['hidden'], childList: true });
+}
+function closePanels(host) {
+  host.querySelectorAll('.vt-side:not([hidden])').forEach((p) => {
+    p.hidden = true; host.querySelectorAll(`[aria-controls="${p.id}"]`).forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  });
 }
 function setSide(el, on, byUser) {
   const host = sideHost(el); const box = host?.querySelector(':scope > .mk-side'); if (!box) return;
+  if (on) closePanels(host);
   box.hidden = !on; host.classList.toggle('has-side', on);
   const bar = host.matches('.oe') && host.querySelector(':scope > .oe-bar'); // Word / Excel: under their bar (it wraps)
-  if (bar && on) box.style.top = `${bar.offsetHeight + 8}px`;
+  if (bar && on) box.style.top = `${bar.offsetTop + bar.offsetHeight + 8}px`; // Excel's bar floats 8px down (v2.19)
+  if (on) placeSide(host, box, sidePos());
   el.querySelectorAll('[data-card]').forEach((b) => { b.setAttribute('aria-expanded', String(on)); b.classList.toggle('on', on); });
   if (!byUser) return;
   keepSide(on);
   (on ? box.querySelector('[data-side-x]') : host.querySelector('#mk-card') || el.querySelector('[data-card]'))?.focus({ preventScroll: true });
 }
+// Moving the side bar (v2.19): drag its header (mouse, finger or Pencil) anywhere inside the editor box, or focus the
+// header and use the arrow keys (Shift: bigger steps). Double-click or Enter on the header puts it back at the right
+// edge. The place is kept on this device for every editor. Phones keep the bottom sheet (no moving).
+const POS_KEY = 'markup:cardDataPos';
+const MOVE = () => tr('Card data: drag to move, or use the arrow keys. Double-click or Enter puts it back at the right.', 'ข้อมูลในการ์ด: ลากเพื่อย้าย หรือใช้ปุ่มลูกศร ดับเบิลคลิกหรือกด Enter เพื่อกลับไปทางขวา');
+const sidePos = () => { try { return JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch { return null; } };
+const keepPos = (v) => { try { if (v) localStorage.setItem(POS_KEY, JSON.stringify(v)); else localStorage.removeItem(POS_KEY); } catch { /* private mode */ } };
+const fixedSide = (host) => matchMedia('(max-width: 640px)').matches || host.matches('.mk-root');
+// pos { x, y, h } in px from the editor box's top left; null = the right edge. Kept inside the box. Returns the place used.
+function placeSide(host, box, pos) {
+  if (!pos || fixedSide(host)) {
+    box.classList.remove('moved'); host.classList.remove('side-free'); box.style.left = ''; box.style.height = '';
+    if (!host.matches('.oe')) box.style.top = '';
+    return null;
+  }
+  const h = Math.max(160, Math.min(pos.h || box.offsetHeight, host.clientHeight - 16));
+  const x = Math.round(Math.max(8, Math.min(pos.x, host.clientWidth - box.offsetWidth - 8)));
+  const y = Math.round(Math.max(8, Math.min(pos.y, host.clientHeight - h - 8)));
+  box.classList.add('moved'); host.classList.add('side-free');
+  Object.assign(box.style, { left: `${x}px`, top: `${y}px`, height: `${h}px` });
+  return { x, y, h };
+}
+function dragSide(host, box) {
+  const head = box.querySelector('.mk-side-head');
+  const back = () => { keepPos(null); placeSide(host, box, null); const bar = host.matches('.oe') && host.querySelector(':scope > .oe-bar'); if (bar) box.style.top = `${bar.offsetTop + bar.offsetHeight + 8}px`; };
+  const from = () => { const b = box.getBoundingClientRect(); const r = host.getBoundingClientRect(); return { x: b.left - r.left, y: b.top - r.top, h: b.height }; };
+  head.addEventListener('pointerdown', (e) => {
+    if (fixedSide(host) || e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault(); head.setPointerCapture(e.pointerId);
+    const start = from(); const [sx, sy] = [e.clientX, e.clientY]; let moved = false;
+    const move = (m) => { if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return; moved = true; placeSide(host, box, { ...start, x: start.x + m.clientX - sx, y: start.y + m.clientY - sy }); };
+    const end = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', end); head.removeEventListener('pointercancel', end); if (moved) keepPos(from()); };
+    head.addEventListener('pointermove', move); head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+  });
+  head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) back(); });
+  head.addEventListener('keydown', (e) => {
+    if (e.target !== head || fixedSide(host)) return;
+    if (e.key === 'Enter') { e.preventDefault(); back(); return; }
+    const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!k) return;
+    e.preventDefault(); const step = e.shiftKey ? 64 : 16; const p = from();
+    keepPos(placeSide(host, box, { ...p, x: p.x + k[0] * step, y: p.y + k[1] * step }));
+  });
+}
+
 // This device's copy of the organization first (instant), then the server's.
 async function loadCardData(el) {
   const body = { ref: st.org };
@@ -154,11 +222,13 @@ async function loadCardData(el) {
 // "?" on the PDF bar (v2.18.1): tips for this site's PDF editor (Edit text and OCR are off here).
 const pdfTips = () => `<ul>
   <li>${tr('Tools: <b>Text box</b>, <b>Highlight</b>, <b>Draw</b>, <b>Line</b>, <b>Arrow</b>, <b>Rectangle</b>. Hold <kbd>Shift</kbd> for straight lines and squares.', 'เครื่องมือ: <b>กล่องข้อความ</b> <b>ไฮไลต์</b> <b>วาด</b> <b>เส้น</b> <b>ลูกศร</b> <b>สี่เหลี่ยม</b> กด <kbd>Shift</kbd> ค้างไว้เพื่อให้ได้เส้นตรงและสี่เหลี่ยมจัตุรัส')}</li>
-  <li>${tr('<b>Select</b> a mark to move it, change its width or colour, or delete it.', '<b>เลือก</b> เครื่องหมายเพื่อย้าย เปลี่ยนความหนาหรือสี หรือลบ')}</li>
+  <li>${tr('<b>Select</b> a mark to move it, change its width or colour, or delete it. Drag the corner handle to resize it. Right-click (or long-press on iPad) a mark to <b>Copy</b> or <b>Duplicate</b> it.', '<b>เลือก</b> เครื่องหมายเพื่อย้าย เปลี่ยนความหนาหรือสี หรือลบ ลากมุมเพื่อปรับขนาด คลิกขวา (หรือกดค้างบน iPad) เพื่อ<b>คัดลอก</b>หรือ<b>ทำซ้ำ</b>')}</li>
+  <li>${tr('Text boxes: bullets, numbering and left / centre / right alignment are on the bar. Recent colours sit beside the colour box.', 'กล่องข้อความ: สัญลักษณ์หัวข้อย่อย ลำดับเลข และชิดซ้าย / กึ่งกลาง / ชิดขวา อยู่บนแถบเครื่องมือ สีที่ใช้ล่าสุดอยู่ข้างช่องสี')}</li>
+  <li>${tr('Go to a page: type its number in the page box, or use ‹ ›. <b>Check numbers</b> re-adds table totals and compares amounts in Thai words with their figures.', 'ไปยังหน้า: พิมพ์เลขหน้าในช่องหน้า หรือกด ‹ › ปุ่ม<b>ตรวจตัวเลข</b> บวกยอดรวมในตารางใหม่ และเทียบจำนวนเงินตัวหนังสือกับตัวเลข')}</li>
   <li>${tr('In a text box: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> strikethrough; <code>--&gt;</code> gives → and <code>==&gt;</code> gives ➜.', 'ในกล่องข้อความ: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> และ <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> ขีดฆ่า พิมพ์ <code>--&gt;</code> ได้ → และ <code>==&gt;</code> ได้ ➜')}</li>
   <li>${tr('Zoom with <kbd>Ctrl</kbd> + mouse wheel, a pinch, or − / +. Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, redo <kbd>Ctrl</kbd>+<kbd>Y</kbd>.', 'ซูมด้วย <kbd>Ctrl</kbd> + ล้อเมาส์ ใช้สองนิ้ว หรือปุ่ม − / + เลิกทำ <kbd>Ctrl</kbd>+<kbd>Z</kbd> ทำซ้ำ <kbd>Ctrl</kbd>+<kbd>Y</kbd>')}</li>
   <li>${tr('The card button (beside "?") opens the <b>Card data</b> side bar: this card’s Pre-pitch and Pitching answers. × closes it.', 'ปุ่มการ์ด (ข้าง "?") เปิดแถบ <b>ข้อมูลในการ์ด</b>: คำตอบก่อนการนำเสนอและการนำเสนอของการ์ดนี้ กด × เพื่อปิด')}</li>
-  <li>${tr('Full screen: the button beside the bin. <kbd>Esc</kbd> or the same button goes back. <b>Save</b> and <b>Save and quit</b> are at the top of the page, outside full screen.', 'เต็มจอ: ปุ่มข้างถังขยะ กด <kbd>Esc</kbd> หรือปุ่มเดิมเพื่อออก ปุ่ม <b>บันทึก</b> และ <b>บันทึกและออก</b> อยู่ด้านบนของหน้า นอกโหมดเต็มจอ')}</li>
+  <li>${tr('Full screen: the corner-arrows button on the bar. <kbd>Esc</kbd> or the same button goes back. <b>Save</b> and <b>Save and quit</b> are at the top of the page, outside full screen.', 'เต็มจอ: ปุ่มลูกศรมุมบนแถบเครื่องมือ กด <kbd>Esc</kbd> หรือปุ่มเดิมเพื่อออก ปุ่ม <b>บันทึก</b> และ <b>บันทึกและออก</b> อยู่ด้านบนของหน้า นอกโหมดเต็มจอ')}</li>
 </ul>`;
 
 const status = (el, html) => { $('[data-status]', el).innerHTML = html; foot(el); };
@@ -204,7 +274,7 @@ function earlier(el, at, extra, onRestore, onDiscard) {
 // else marking it up = the waiting screen, and Yes hands the PDF over with the marks saved as the draft.
 async function openPdf(el, { restore = false, blank = false } = {}) {
   stopPresence();
-  const [{ openPdfEditor }, { setFontDir }, out, claim] = await Promise.all([import('../markup/pdf-markup.js'), import('../markup/pdf-realtext.js'), st.pdfOut || call('markupOpen', { org: st.org, id: st.id, bytes: true }, { wait: 90e3 }),
+  const [{ openPdfEditor }, { setFontDir }, { addNumberCheck }, out, claim] = await Promise.all([import('../markup/pdf-markup.js'), import('../markup/pdf-realtext.js'), import('../markup/pdf-check.js'), st.pdfOut || call('markupOpen', { org: st.org, id: st.id, bytes: true }, { wait: 90e3 }),
     presence('claim').catch(() => ({ state: 'none' }))]);
   st.pdfOut = out; setFontDir('fonts/'); // the font files are in public/fonts, beside js/
   st.name = out.name; if (claim.site) st.site = claim.site;
@@ -219,8 +289,9 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
   st.ed = await openPdfEditor($('[data-root]', el), {
     bytes: await bytesOf(out.data), name: st.name, draft: blank ? null : restore && usable ? local.marks : out.draft?.marks || null, t: tr,
     onDraft: (marks) => { st.unsent = true; writeLocal({ marks, base: st.draft?.at || '', at: new Date().toISOString() }); }, defaults: out.defaults,
-    // the PDF editor from TUSU Finance Team Tools: Edit text and OCR off here, this site's 12 MB and four fonts
-    editText: false, ocr: false, maxBytes: 12 * 1024 * 1024, fonts: MARKUP_FONTS, onStatus: (m) => status(el, esc(m)),
+    // the PDF editor from TUSU Finance Team Tools (v2.19 copy, Edit text removed): Sign, Table, Add page and form
+    // filling off here, so drafts hold only the marks this site's server already takes; this site's 12 MB and four fonts
+    extras: { stamp: false, table: false, addPage: false, forms: false }, maxBytes: 12 * 1024 * 1024, fonts: MARKUP_FONTS, onStatus: (m) => status(el, esc(m)),
   });
   if (restore && usable) st.unsent = true;
   if (claim.state === 'mine') startBeat(el);
@@ -233,6 +304,8 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
     <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   const help = el.querySelector('#mk-help'); if (help) helpPop(help, pdfTips());
+  addNumberCheck($('[data-root] .mk', el), st.ed, { t: tr, status: (m) => status(el, esc(m)) }); // read only (v2.19)
+  const dl = el.querySelector('#mk-dl'); if (dl) dl.onclick = () => act(el, 'dl'); // the bar's Download: as the page's (also in full screen)
   side(el);
 }
 
@@ -317,6 +390,7 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
     st.office = await open(root, await bytesOf(out.data), { t: tr });
   }
   if (claim.state === 'mine') startBeat(el);
+  if (st.kind === 'xlsx') excelBar(el);
   status(el, officeLine());
   if (kept && !restore) {
     earlier(el, kept.at, kept.base !== st.size ? tr('The original file has changed since.', 'ไฟล์ต้นฉบับมีการเปลี่ยนแปลงหลังจากนั้น') : '',
@@ -332,6 +406,24 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
   side(el);
 }
 
+// The Excel editor's bar (v2.19, the Finance Team Tools ribbon): Download as the page's; Save draft keeps the device
+// draft at once (it is also kept when the tab is hidden); "?" shows this site's tips. Open… is hidden (css/markup.css).
+function excelBar(el) {
+  const root = $('[data-root]', el);
+  root.querySelectorAll('#xe-dl, #xe-f-dl').forEach((b) => { b.onclick = () => act(el, 'dl'); });
+  root.querySelectorAll('#xe-draft, #xe-f-draft').forEach((b) => {
+    b.onclick = async () => { try { await saveOfficeDraft(); status(el, officeLine()); } catch (err) { status(el, esc(err.message)); } };
+  });
+  const help = root.querySelector('#xe-help'); if (help) helpPop(help, xlsxTips());
+}
+const xlsxTips = () => `<ul>
+  <li>${tr('Click a cell and type; <kbd>F2</kbd> or a double-click edits it. <kbd>Enter</kbd> / <kbd>Tab</kbd> / arrows move, <kbd>Esc</kbd> cancels. Drag or <kbd>Shift</kbd>+click to select a range.', 'คลิกเซลล์แล้วพิมพ์ กด <kbd>F2</kbd> หรือดับเบิลคลิกเพื่อแก้ไข <kbd>Enter</kbd> / <kbd>Tab</kbd> / ลูกศร เพื่อเลื่อน <kbd>Esc</kbd> เพื่อยกเลิก ลากหรือ <kbd>Shift</kbd>+คลิก เพื่อเลือกช่วง')}</li>
+  <li>${tr('Grey cells are locked on a protected sheet. <b>Home</b> &gt; <b>Unlock cells</b> lets you edit the locked cells you selected; they are locked again when you save, and the site’s edit log records which cells were unlocked. <b>Lock again</b> stops it at once.', 'เซลล์สีเทาถูกล็อกในชีตที่ป้องกันไว้ <b>Home</b> &gt; <b>Unlock cells</b> ให้แก้ไขเซลล์ที่ล็อกซึ่งเลือกไว้ได้ เมื่อบันทึกเซลล์จะถูกล็อกอีกครั้ง และบันทึกการแก้ไขของเว็บไซต์จะเก็บว่าปลดล็อกเซลล์ใด กด <b>Lock again</b> เพื่อล็อกทันที')}</li>
+  <li>${tr('On a protected sheet, rows, columns, merges, filters and sorting stay as they are. For those, use <b>Open in Google Sheets instead</b>.', 'ในชีตที่ป้องกันไว้ จะแทรกแถว คอลัมน์ ผสานเซลล์ กรอง หรือเรียงลำดับไม่ได้ ใช้ <b>เปิดใน Google Sheets แทน</b>')}</li>
+  <li>${tr('<b>Formulas</b> &gt; <b>Check</b> checks the workbook: formula errors, numbers stored as text, formulas out of line, SUM ranges one cell short, hidden rows and sheets. Click a finding to go to its cell.', '<b>Formulas</b> &gt; <b>Check</b> ตรวจสมุดงาน: สูตรผิดพลาด ตัวเลขที่เก็บเป็นข้อความ สูตรที่ไม่เข้าพวก ช่วง SUM ที่ขาดไปหนึ่งเซลล์ แถวและชีตที่ซ่อน คลิกรายการเพื่อไปยังเซลล์')}</li>
+  <li>${tr('Formulas calculate live. <b>Print / PDF</b> is in the File tab (<kbd>Ctrl</kbd>+<kbd>P</kbd>). The editor’s labels are in English.', 'สูตรคำนวณทันที <b>Print / PDF</b> อยู่ในแท็บ File (<kbd>Ctrl</kbd>+<kbd>P</kbd>) ป้ายในตัวแก้ไขเป็นภาษาอังกฤษ')}</li>
+</ul>`;
+
 // "Draft from this device, saved <when>" (flagged when the original changed since), or how edits are kept.
 const officeLine = () => {
   if (!st.local) {
@@ -342,10 +434,14 @@ const officeLine = () => {
   return st.local.base !== st.size ? `${line} · <b>${tr('the original file has changed since', 'ไฟล์ต้นฉบับมีการเปลี่ยนแปลงหลังจากนั้น')}</b>` : line;
 };
 
+// v2.19: the Excel editor's unlocked cells (this edit, and a restored device draft's), for the server's edit log.
+const unlockedNow = () => [...new Set([st.local?.unlocked, st.office?.unlocked?.()].filter(Boolean).join(', ').split(', ').filter(Boolean))].join(', ');
+
 async function saveOfficeDraft() {
+  const unlocked = unlockedNow(); // before save(): a restored draft's list is kept with the new one
   const bytes = await st.office.save(); // the editor counts itself clean now; st.unsent keeps the page unsaved
   st.unsent = true;
-  st.local = { bytes, at: new Date().toISOString(), base: st.local?.base ?? st.size };
+  st.local = { bytes, at: new Date().toISOString(), base: st.local?.base ?? st.size, ...(unlocked ? { unlocked } : {}) };
   await writeDraft(st.local);
 }
 
@@ -485,8 +581,9 @@ async function saveToSite(el, { ask = true } = {}) {
 // and the card is saved with saveMarked as in v2.16.
 async function toCard(f, prog) {
   const where = target(st.slot, st.org);
-  if (!inCard()) { st.card = null; return upload(f, where, prog); }
-  const out = await uploadToCard(f, where, st.slot, st.org, prog);
+  const more = unlockedNow() ? { unlocked: unlockedNow() } : {}; // v2.19: logged by the server with the file
+  if (!inCard()) { st.card = null; return upload(f, where, prog, more); }
+  const out = await uploadToCard(f, where, st.slot, st.org, prog, more);
   st.card = out.pitch || out.orgPitch ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
   keepCard(st.card);
   cardData(document.querySelector('.markup-page'), peek('org', { ref: st.org })); // the saved card at once
