@@ -27,6 +27,9 @@
  *                      the pitching site that Admins / Chiefs put back on our list, JSON list)
  *        OrgStatus     Org Ref | Status (Closed / Unclosed) | ...: a closed organization's data cannot be changed
  *        Texts         Key (built-in English line) | EN | TH | ...: the Owner's replacements for site text
+ *        MasterData    Kind (Campus / Category / Organization) | Code | EN | TH | Type | Campus | Category | Active | ...:
+ *                      the campuses, categories and organizations the site lists (v2.20, F4). Edited in Control by the
+ *                      Owner and Data team staff; while it is empty the site uses its built-in copy (masterdata.js)
  *   and uploaded files into DRIVE_FOLDER_ID / <Org Ref> / "<Project Ref> <purpose> — <file name>".
  *   Files inherit the folder's sharing; they are never deleted (old log rows still point at them).
  *   In the Sheet a file cell shows the file name linked to the file in Drive (one per line for Noted Documents).
@@ -71,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.19';
+const CODE_VERSION = 'v2.20';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -108,6 +111,7 @@ const TABS = {
   Settings: ['Key', 'Value', 'Updated At', 'Updated By'],
   OrgStatus: ['Org Ref', 'Status', 'Updated At', 'Updated By'],
   Texts: ['Key', 'EN', 'TH', 'Updated At', 'Updated By'],
+  MasterData: ['Kind', 'Code', 'EN', 'TH', 'Type', 'Campus', 'Category', 'Active', 'Updated At', 'Updated By'],
 };
 // Feedback questions the Owner can mark Required / Not required, with their defaults (= the rules before v2).
 // Keep in step with QUESTIONS in public/js/project.js.
@@ -141,7 +145,7 @@ const ACTIONS = {
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
   saveOrgPitching: saveOrgPitching_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
-  presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_,
+  presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_,
 };
 
 function doPost(e) {
@@ -233,14 +237,14 @@ function boot_(req, user) {
       if (orgs[ref] && r.date) orgs[ref].slots.push([r.date, r.start, r.end]);
     });
     users_().forEach(function (u) { u.orgs.forEach(function (ref) { org(ref).people.push(u.email); }); });
-    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_() };
+    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_() };
   });
   // names: display name per email (set in the admin console); the site shows the email where none is set.
   const names = {};
   users_().forEach(function (u) { if (u.name) names[u.email] = u.name; });
   const out = { me: { email: user.email, role: user.role, owner: user.email === owner_(), control: canControl_(user), log: canLog_(user), case: canCase_(user) },
     orgs: core.orgs, removed: core.removed, closed: core.closed, texts: core.texts, required: core.required, phases: core.phases,
-    dates: core.dates, link: core.link, rounds: core.rounds, names: names };
+    dates: core.dates, link: core.link, rounds: core.rounds, master: core.master, names: names };
   // The person-in-charge picker (v2.10: Staff too).
   out.users = users_().filter(function (u) { return u.role; }).map(function (u) { return u.email; });
   return out;
@@ -741,6 +745,72 @@ function setOrgStatus_(req, user) {
 function canControl_(user) { return user.email === owner_() || user.role === DATA_TEAM; }
 function canLog_(user) { return user.role === 'Admin' || user.role === DATA_TEAM; }
 function needControl_(user) { if (!canControl_(user)) throw new Error('Only the Owner and Data team staff can do this'); }
+
+/* ---------- master data (v2.20, F4) ----------
+ * The MasterData tab: one row per campus, category or organization. The site's built-in copy (public/js/masterdata.js,
+ * copied by hand from the pitching repo) seeds it from Control ("Copy the built-in list") and is used while the tab is
+ * empty, so nothing changes until the first save. Organizations added in the pitching app reach the repo file late
+ * or never; here the Data team adds them themselves.
+ */
+const MASTER_KINDS = { Campus: 'campuses', Category: 'categories', Organization: 'orgs' };
+const ORG_TYPES = ['CLUB', 'IND', 'OTH'];
+const activeVal_ = function (v) { return !(v === false || /^(false|no|0|n)$/i.test(String(v == null ? '' : v).trim())); };
+
+// { campuses, categories, orgs, at, by } from the tab, or null when it has no rows (the site keeps its built-in lists).
+function masterData_() {
+  const rows = tabRows_('MasterData');
+  const out = { campuses: [], categories: [], orgs: [], at: '', by: '' };
+  rows.forEach(function (r) {
+    const k = MASTER_KINDS[String(r['Kind'] || '').trim()]; const code = String(r['Code'] || '').trim();
+    if (!k || !code) return;
+    const o = { code: code, en: String(r['EN'] || ''), th: String(r['TH'] || ''), active: activeVal_(r['Active']) };
+    if (k === 'orgs') { o.type = String(r['Type'] || ''); o.campus = String(r['Campus'] || ''); o.category = String(r['Category'] || ''); }
+    out[k].push(o);
+    const at = iso_(r['Updated At']);
+    if (at > out.at) { out.at = at; out.by = String(r['Updated By'] || ''); }
+  });
+  return out.orgs.length ? out : null;
+}
+
+// Replaces the whole MasterData tab with the lists sent (Control). Codes as the pitching site writes them: campus AA,
+// category AAA, organization AA-AAA-00; each code once; an organization's campus and category must be on the lists.
+// An organization's code is not checked against its campus and category (some moved category and kept their code).
+function saveMasterData_(req, user) {
+  needControl_(user);
+  const m = req.master || {};
+  const list = function (v) { return Array.isArray(v) ? v : []; };
+  const camps = list(m.campuses); const cats = list(m.categories); const orgs = list(m.orgs);
+  if (camps.length + cats.length + orgs.length > 3000) throw new Error('Too many rows');
+  if (!camps.length || !cats.length || !orgs.length) throw new Error('Master data needs at least one campus, one category and one organization.');
+  const seen = {}; const now = new Date(); const rows = [];
+  const base = function (kind, o, re) {
+    const code = String(o && o.code || '').trim().toUpperCase();
+    const en = text_(o.en, 300).trim(); const th = text_(o.th, 300).trim();
+    if (!re.test(code)) throw new Error('Bad code (' + kind + '): ' + (code || '(empty)'));
+    if (seen[kind + ':' + code]) throw new Error('Repeated code: ' + code);
+    seen[kind + ':' + code] = true;
+    if (!en && !th) throw new Error('Name missing: ' + code);
+    if (/[<>]/.test(en + th)) throw new Error('Names cannot contain < or >: ' + code);
+    return { code: code, en: en || th, th: th || en, active: o.active !== false };
+  };
+  camps.forEach(function (o) { const b = base('Campus', o, /^[A-Z]{2}$/); rows.push(['Campus', b.code, cell_(b.en), cell_(b.th), '', '', '', b.active, now, user.email]); });
+  cats.forEach(function (o) { const b = base('Category', o, /^[A-Z]{3}$/); rows.push(['Category', b.code, cell_(b.en), cell_(b.th), '', '', '', b.active, now, user.email]); });
+  orgs.forEach(function (o) {
+    const b = base('Organization', o, ORG_REF);
+    const type = String(o.type || '').trim().toUpperCase(); const campus = String(o.campus || '').trim().toUpperCase(); const cat = String(o.category || '').trim().toUpperCase();
+    if (ORG_TYPES.indexOf(type) < 0) throw new Error('Type must be ' + ORG_TYPES.join(', ') + ': ' + b.code);
+    if (!seen['Campus:' + campus]) throw new Error('Campus ' + (campus || '(empty)') + ' is not on the campus list: ' + b.code);
+    if (!seen['Category:' + cat]) throw new Error('Category ' + (cat || '(empty)') + ' is not on the category list: ' + b.code);
+    rows.push(['Organization', b.code, cell_(b.en), cell_(b.th), type, campus, cat, b.active, now, user.email]);
+  });
+  locked_(function () {
+    const sh = tab_('MasterData'); const n = TABS.MasterData.length;
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, n).clearContent();
+    sh.getRange(2, 1, rows.length, n).setValues(rows);
+    bump_('MasterData');
+  });
+  return { master: masterData_() };
+}
 
 // The Owner's site text: { 'Built-in English line': { en, th } } (empty = keep the built-in line).
 function texts_() {

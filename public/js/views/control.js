@@ -7,10 +7,12 @@
 //    tr('English', 'ไทย') is one line, keyed by its built-in English. An edit left equal to the built-in line is not
 //    stored, so the line follows the code again. Marks like {n} stand for values and must stay. Lines are split into
 //    tabs by type (the page they appear on); a line used on several pages shows on each of those tabs.
+// 3. Master data (F4, v2.20): campuses, categories and organizations in the Sheet's MasterData tab (master-edit.js).
 import { tr, setTexts } from '../i18n.js';
 import { $, esc, icon, toast, errorBox, saving } from '../ui.js';
 import { call, forget, remember } from '../api.js';
 import { QUESTIONS, isReq } from '../project.js';
+import { mountMaster, masterDirty, saveMaster } from './master-edit.js';
 
 // Modules whose text is listed, with the page name shown in the table.
 const SOURCES = [
@@ -25,6 +27,7 @@ const SOURCES = [
   ['js/views/dashboard.js', () => tr('Dashboard', 'แดชบอร์ด')],
   ['js/views/admin.js', () => tr('Admin console', 'คอนโซลผู้ดูแล')],
   ['js/views/control.js', () => tr('Control', 'ควบคุม')],
+  ['js/views/master-edit.js', () => tr('Control', 'ควบคุม')],
   ['js/ui.js', () => tr('Windows and messages', 'หน้าต่างและข้อความ')],
   ['js/print.js', () => tr('Print', 'พิมพ์')],
   ['js/api.js', () => tr('Uploads', 'การอัปโหลด')],
@@ -39,13 +42,14 @@ let tab = ''; // site-text tab: a page name, '' = all (kept while moving around 
 const reqDirty = () => !!st && JSON.stringify(st.req) !== st.reqSaved;
 const linkDirty = () => !!st && JSON.stringify(st.link) !== st.linkSaved;
 const textsDirty = () => !!st && JSON.stringify(st.edit) !== st.saved;
-export const isDirty = () => reqDirty() || textsDirty() || linkDirty();
+export const isDirty = () => reqDirty() || textsDirty() || linkDirty() || masterDirty();
 // Unsaved-changes window: Save and leave saves both parts (throws if a line lost its {marks}).
 export const canSaveAll = () => isDirty();
 export async function saveAll() {
   if (linkDirty()) await st.save.link();
   if (reqDirty()) await st.save.req();
   if (textsDirty()) await st.save.texts();
+  if (masterDirty()) await saveMaster();
 }
 
 export async function render(page, ctx) {
@@ -60,6 +64,8 @@ export async function render(page, ctx) {
     <div class="group scroll-x"><table class="grid-table static"><thead><tr><th>${tr('Tab', 'แท็บ')}</th><th>${tr('Question', 'คำถาม')}</th><th>${tr('Required', 'จำเป็น')}</th></tr></thead>
       <tbody id="req"></tbody></table>
       <div class="table-actions"><span class="grow muted small">${tr('A project is finished when every required question is answered.', 'โครงการจะครบเมื่อตอบคำถามที่จำเป็นทุกข้อ')}</span><button class="btn primary" id="saveReq">${tr('Save', 'บันทึก')}</button></div></div>
+    <h2 class="section-title">${tr('Master data', 'ข้อมูลหลัก')}</h2>
+    <div id="master"></div>
     <h2 class="section-title">${tr('Site text', 'ข้อความบนเว็บไซต์')} <span class="muted" id="count"></span></h2>
     <nav class="seg-tabs text-tabs" id="textTabs" aria-label="${esc(tr('Text type', 'ประเภทข้อความ'))}"></nav>
     <div class="toolbar"><input type="search" id="q" placeholder="${esc(tr('Search English or Thai', 'ค้นหาภาษาอังกฤษหรือภาษาไทย'))}">
@@ -119,6 +125,8 @@ export async function render(page, ctx) {
     }
     e.target.disabled = false;
   };
+
+  mountMaster($('#master', page), ctx);
 
   // Site text: every tr('…', '…') in the site's code.
   const found = new Map();

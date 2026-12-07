@@ -749,3 +749,13 @@ svg.chart [data-tip]:hover { opacity: .85; }
 /* Pre-pitch data: one toggle per project card (v2.13). */
 .pre-toggle { margin: 4px 0 8px; font-size: 14px; }
 .pre-toggle[aria-expanded="true"] .ic { transform: rotate(180deg); }
+
+/* Control → Master data (F4, v2.20) */
+.grid-table.master td { padding: 8px 10px; }
+.grid-table.master td:nth-child(2), .grid-table.master td:nth-child(3) { min-width: 240px; }
+.grid-table.master td:first-child { white-space: nowrap; min-width: 120px; }
+.grid-table.master select { width: auto; }
+.grid-table.master tr.changed td:first-child { box-shadow: inset 4px 0 0 var(--cyan); }
+.grid-table.master tr.off td:not(:nth-last-child(-n+2)) { opacity: .55; }
+.md-missing { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 14px; border-radius: 12px; background: var(--ice); color: inherit; box-shadow: inset 4px 0 0 var(--cyan); }
+.md-missing .grow { flex: 1; min-width: 220px; }

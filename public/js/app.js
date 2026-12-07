@@ -1,5 +1,6 @@
 import { firebaseConfig, SCRIPT_URL } from './config.js';
 import { tr, getLang, setLang, setTexts } from './i18n.js';
+import { setMaster } from './master.js';
 import { $, esc, icon, toast, dialog, errorBox, skeleton, ROLE_LABEL } from './ui.js';
 
 const root = $('#app');
@@ -160,7 +161,7 @@ async function refresh() {
   b?.classList.add('busy');
   api.forgetAll();
   api.flushOutbox();
-  try { ctx.boot = await api.cached('boot'); ctx.me = ctx.boot.me; setTexts(ctx.boot.texts); } catch { /* the page shows the error */ }
+  try { ctx.boot = await api.cached('boot'); ctx.me = ctx.boot.me; setTexts(ctx.boot.texts); setMaster(ctx.boot.master); } catch { /* the page shows the error */ }
   current = null;
   await render();
   toast(tr('Refreshed', 'รีเฟรชแล้ว'));
@@ -230,17 +231,18 @@ onUser(async (user) => {
   api.setWho(user.email);
   // Show this device's last copy at once; the fresh answer follows (views repaint from it).
   const kept = api.peek('boot');
-  if (kept) { ctx.boot = kept; ctx.me = kept.me; setTexts(kept.texts); lastHash = location.hash; render(); }
+  if (kept) { ctx.boot = kept; ctx.me = kept.me; setTexts(kept.texts); setMaster(kept.master); lastHash = location.hash; render(); }
   else root.innerHTML = `<div class="page">${skeleton()}</div>`;
   try {
     ctx.boot = await api.cached('boot');
     api.flushOutbox(); // saves kept on this device from an earlier visit
     const textsChanged = JSON.stringify(ctx.boot.texts || {}) !== JSON.stringify(kept?.texts || {});
     setTexts(ctx.boot.texts);
+    const masterChanged = setMaster(ctx.boot.master); // the Sheet's master data (F4), or the built-in list
     const roleChanged = ctx.boot.me.role !== kept?.me.role || !!ctx.boot.me.control !== !!kept?.me.control || !!ctx.boot.me.log !== !!kept?.me.log || !!ctx.boot.me.case !== !!kept?.me.case;
     ctx.me = ctx.boot.me;
-    // Same role: repaint only for new site text, and never over unsaved edits.
-    if (!roleChanged && (!textsChanged || current?.isDirty?.())) return;
+    // Same role: repaint only for new site text or master data, and never over unsaved edits.
+    if (!roleChanged && (!(textsChanged || masterChanged) || current?.isDirty?.())) return;
   } catch (e) {
     api.clearKept();
     const none = e.code === 'NO_ACCESS';
