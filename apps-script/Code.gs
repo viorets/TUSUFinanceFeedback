@@ -757,13 +757,15 @@ const ORG_TYPES = ['CLUB', 'IND', 'OTH'];
 const activeVal_ = function (v) { return !(v === false || /^(false|no|0|n)$/i.test(String(v == null ? '' : v).trim())); };
 
 // { campuses, categories, orgs, at, by } from the tab, or null when it has no rows (the site keeps its built-in lists).
-function masterData_() {
-  const rows = tabRows_('MasterData');
+// fresh: read the Sheet itself, not the cache (saves check against it under the lock).
+function masterData_(fresh) {
+  const rows = fresh ? rows_(tab_('MasterData')) : tabRows_('MasterData');
+  const txt = function (v) { const t = String(v == null ? '' : v); return /^'[=+\-@]/.test(t) ? t.slice(1) : t; }; // a name kept as text by cell_
   const out = { campuses: [], categories: [], orgs: [], at: '', by: '' };
   rows.forEach(function (r) {
     const k = MASTER_KINDS[String(r['Kind'] || '').trim()]; const code = String(r['Code'] || '').trim();
     if (!k || !code) return;
-    const o = { code: code, en: String(r['EN'] || ''), th: String(r['TH'] || ''), active: activeVal_(r['Active']) };
+    const o = { code: code, en: txt(r['EN']), th: txt(r['TH']), active: activeVal_(r['Active']) };
     if (k === 'orgs') { o.type = String(r['Type'] || ''); o.campus = String(r['Campus'] || ''); o.category = String(r['Category'] || ''); }
     out[k].push(o);
     const at = iso_(r['Updated At']);
@@ -804,9 +806,40 @@ function saveMasterData_(req, user) {
     rows.push(['Organization', b.code, cell_(b.en), cell_(b.th), type, campus, cat, b.active, now, user.email]);
   });
   locked_(function () {
+    // Integrity, under the lock: (1) someone else saved after this page loaded (req.base = the at it loaded) →
+    // nothing is written and the page says who and when; (2) a code already in the Sheet must still be there
+    // (projects and feedback are filed under it; untick Active instead); (3) codes and names are stored as plain
+    // text, so Sheets never turns them into numbers or dates; (4) the rows are read back, and if they differ from
+    // what was sent the old rows are put back.
+    const cur = masterData_(true);
+    if ((cur ? cur.at : '') !== String(req.base || '')) throw new Error('CONFLICT:' + JSON.stringify({ by: cur ? cur.by : '', at: cur ? cur.at : '' }));
+    if (cur) {
+      const lost = [];
+      [['Campus', cur.campuses], ['Category', cur.categories], ['Organization', cur.orgs]].forEach(function (p) {
+        p[1].forEach(function (o) { if (!seen[p[0] + ':' + o.code]) lost.push(o.code); });
+      });
+      if (lost.length) throw new Error('These codes are in the Sheet and cannot be removed (untick Active instead): ' + lost.join(', '));
+    }
     const sh = tab_('MasterData'); const n = TABS.MasterData.length;
-    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, n).clearContent();
-    sh.getRange(2, 1, rows.length, n).setValues(rows);
+    const oldN = Math.max(0, sh.getLastRow() - 1);
+    const old = oldN ? sh.getRange(2, 1, oldN, n).getValues() : [];
+    const put = function (vals) {
+      const last = Math.max(0, sh.getLastRow() - 1);
+      if (last) sh.getRange(2, 1, last, n).clearContent();
+      if (vals.length) { sh.getRange(2, 2, vals.length, 6).setNumberFormat('@'); sh.getRange(2, 1, vals.length, n).setValues(vals); }
+    };
+    put(rows);
+    SpreadsheetApp.flush();
+    const back = sh.getRange(2, 1, rows.length, 8).getValues();
+    const same = function (a, b) { a = String(a); b = String(b); return a === b || a === b.replace(/^'/, ''); };
+    const bad = sh.getLastRow() - 1 !== rows.length || rows.some(function (r, i) {
+      for (let c = 0; c < 7; c++) if (!same(back[i][c], r[c])) return true;
+      return activeVal_(back[i][7]) !== r[7];
+    });
+    if (bad) {
+      put(old); SpreadsheetApp.flush(); bump_('MasterData');
+      throw new Error('The Sheet did not keep the rows as sent, so the previous master data was put back. Nothing changed.');
+    }
     bump_('MasterData');
   });
   return { master: masterData_() };

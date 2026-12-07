@@ -2,7 +2,8 @@
 // tab. While the tab is empty the site uses its built-in list (masterdata.js, copied from the pitching site); the
 // first Save copies that list into the Sheet. Codes cannot change once saved (projects and feedback are filed under
 // them): to stop using one, untick Active. New rows can be removed before they are saved. Code.gs checks every save
-// again (codes, repeats, names, type, campus and category on the lists).
+// again (codes, repeats, names, type, campus and category on the lists), refuses it when someone else saved after
+// this page loaded (base) or when a saved code is missing, and reads the rows back after writing.
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, errorBox, saving } from '../ui.js';
 import { call, forget, remember } from '../api.js';
@@ -55,7 +56,7 @@ function problems(m) {
 export function mountMaster(box, ctx) {
   const start = (m, inSheet) => {
     const kind = st?.kind || 'orgs'; const q = st?.q || '';
-    st = { m: lists(m), fresh: new WeakSet(), kind, q, inSheet, save: st?.save };
+    st = { m: lists(m), fresh: new WeakSet(), kind, q, inSheet, base: inSheet ? m.at || '' : '', save: st?.save }; // base: the save the edits start from
     st.saved = JSON.stringify(st.m);
     st.savedRows = new Map(KINDS.flatMap(([k]) => st.m[k].map((o) => [`${k}:${o.code}`, JSON.stringify(o)])));
   };
@@ -135,7 +136,7 @@ export function mountMaster(box, ctx) {
   st.save = async () => {
     const bad = problems(st.m);
     if (bad.length) throw new Error(bad.slice(0, 10).join(' · ') + (bad.length > 10 ? ' …' : ''));
-    const out = await saving(() => call('saveMasterData', { master: st.m }));
+    const out = await saving(() => call('saveMasterData', { master: st.m, base: st.base }));
     setMaster(out.master);
     if (ctx.boot) { ctx.boot.master = out.master; remember('boot', {}, ctx.boot); }
     forget('boot');
