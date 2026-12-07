@@ -373,6 +373,47 @@ export async function render(page, ctx) {
   };
   document.addEventListener('click', closeOutside);
   document.addEventListener('keydown', closeOutside);
+
+  // Person in charge picker in a table row: the table card clips its overflow, so the list floats over the page
+  // (fixed), below the name or above it when the window has no room below. One open at a time; Esc, a click
+  // outside, scrolling the page or resizing closes it.
+  const picks = () => [...page.querySelectorAll('details.pic-pick[open]')];
+  const closePicks = (keep) => picks().forEach((d) => { if (d !== keep) d.open = false; });
+  const placePick = (d) => {
+    const b = d.querySelector('.msel-body');
+    const r = d.querySelector('summary').getBoundingClientRect();
+    Object.assign(b.style, { position: 'fixed', top: '0px', left: '0px', bottom: 'auto', right: 'auto' });
+    const below = innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const up = below < 220 && above > below;
+    b.style.maxHeight = `${Math.max(120, Math.min(320, up ? above : below))}px`;
+    const w = b.offsetWidth;
+    const h = b.offsetHeight;
+    const want = { x: Math.max(8, Math.min(r.left, innerWidth - w - 8)), y: up ? r.top - 6 - h : r.bottom + 6 };
+    const at = b.getBoundingClientRect(); // a blurred or transformed parent moves "fixed": correct by the offset
+    b.style.left = `${want.x - at.left}px`;
+    b.style.top = `${want.y - at.top}px`;
+  };
+  page.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d.matches?.('details.pic-pick')) return;
+    if (d.open) { closePicks(d); pickers().forEach((p) => { p.open = false; }); placePick(d); }
+  }, true);
+  const closePickOutside = (e) => {
+    if (!page.isConnected) {
+      document.removeEventListener('click', closePickOutside); document.removeEventListener('keydown', closePickOutside);
+      removeEventListener('scroll', closePickOutside, true); removeEventListener('resize', closePickOutside);
+      return;
+    }
+    if (e.type === 'keydown' && e.key !== 'Escape') return;
+    if (e.type === 'click' && e.target.closest?.('details.pic-pick')) return;
+    if (e.type === 'scroll' && e.target.closest?.('.pic-pick .msel-body')) return; // scrolling the list itself
+    closePicks();
+  };
+  document.addEventListener('click', closePickOutside);
+  document.addEventListener('keydown', closePickOutside);
+  addEventListener('scroll', closePickOutside, true);
+  addEventListener('resize', closePickOutside);
   // Budget range: the switch, the type (All tab), the two sliders and the two boxes all write F.min / F.max; setting
   // a limit turns the range on (v2.15).
   const num = (v) => (v === '' || v == null || Number.isNaN(+v) ? null : Math.max(0, +v));
@@ -433,6 +474,14 @@ export async function render(page, ctx) {
     if (!box) return;
     const ref = box.dataset.pic;
     const on = box.checked;
+    // Every box of the row is locked from the first tick (also while the caution window is open), then set from the
+    // list the server sends back, so a Replace unticks the people it removed and the boxes never show a guess.
+    const group = [...rowsEl.querySelectorAll(`input[data-pic="${ref}"]`)];
+    const sync = (people) => {
+      const set = new Set(people.map((p) => String(p).toLowerCase()));
+      group.forEach((i) => { i.checked = set.has(i.value.toLowerCase()); });
+    };
+    group.forEach((i) => { i.disabled = true; });
     const others = stat(ref).people.filter((p) => p !== box.value);
     let replace = false;
     if (on && !ctx.console && others.length) {
@@ -440,15 +489,14 @@ export async function render(page, ctx) {
         `<p>${esc(tr('{who} is in charge of {ref}.', '{who} รับผิดชอบ {ref} อยู่', { who: others.map((p) => ctx.nameOf(p)).join(', '), ref }))}</p>
         <p>${esc(tr('Replace removes them from this organization.', 'แทนที่ จะนำผู้รับผิดชอบเดิมออกจากองค์กรนี้'))}</p>`,
         [{ v: '', label: tr('Cancel', 'ยกเลิก') }, { v: 'replace', label: tr('Replace', 'แทนที่'), cls: 'danger' }, { v: 'add', label: tr('Add me too', 'เพิ่มฉันด้วย'), cls: 'primary' }], { none: '' });
-      if (!pick) { box.checked = false; return; }
+      if (!pick) { sync(stat(ref).people); group.forEach((i) => { i.disabled = false; }); return; }
       replace = pick === 'replace';
     }
-    const group = [...rowsEl.querySelectorAll(`input[data-pic="${ref}"]`)];
-    group.forEach((i) => { i.disabled = true; });
     try {
       // Replace = the take-over call (no `on`): the person becomes the only one in charge.
       const out = await call('setInCharge', replace ? { ref, email: box.value } : { ref, email: box.value, on });
       stat(ref).people = out.people;
+      sync(out.people);
       remember('boot', {}, boot);
       forget('org');
       forget('admin'); // the console's Users version changed
@@ -458,7 +506,7 @@ export async function render(page, ctx) {
       toast(on ? tr('{who} is in charge of {ref}', '{who} รับผิดชอบ {ref}', { who: box.value, ref }) : tr('{who} is no longer in charge of {ref}', '{who} ไม่ได้รับผิดชอบ {ref} แล้ว', { who: box.value, ref }));
     } catch (err) {
       toast(err.message, 'bad');
-      box.checked = !on;
+      sync(stat(ref).people); // back to the last list the server confirmed
     }
     group.forEach((i) => { i.disabled = false; });
   };
