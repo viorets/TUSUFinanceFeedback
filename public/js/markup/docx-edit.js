@@ -192,6 +192,23 @@ function styleReader(stylesXml, themeXml, numberingXml) {
 // first cell, and the top of the first row and of a row that starts a page.
 const css = (e) => (e ? `${e.w}pt ${e.style} ${e.color}` : 'none');
 const heavier = (a, b) => (!a ? b : !b ? a : b.w > a.w ? b : a);
+// Column widths (v2.21): Word lays a table out on its grid (w:tblGrid, in twips; 15 twips = 1 px), so the columns get
+// those widths even when the cells give none (Google Docs exports only the grid). The table's own width (w:tblW) wins
+// when set; otherwise it is the grid's total. Only the table's direct grid is read, not a tracked change's old grid.
+function sizeTable(tbl, table) {
+  const cols = kids(kid(tbl, 'tblGrid'), 'gridCol').map((g) => (parseFloat(attr(g, 'w')) || 0) / 15);
+  const total = cols.reduce((a, b) => a + b, 0);
+  if (!total) return false;
+  const cg = document.createElement('colgroup');
+  for (const w of cols) { const col = document.createElement('col'); col.style.width = `${w}px`; cg.append(col); }
+  table.prepend(cg);
+  const tblPr = kid(tbl, 'tblPr'); const tw = kid(tblPr, 'tblW'); const n = parseFloat(attr(tw, 'w')) || 0;
+  const type = attr(tw, 'type');
+  table.style.width = type === 'dxa' && n ? `${n / 15}px` : type === 'pct' && n ? (/%/.test(attr(tw, 'w')) ? attr(tw, 'w') : `${n / 50}%`) : `${total}px`;
+  table.style.tableLayout = 'fixed';
+  const ind = kid(tblPr, 'tblInd'); if (attr(ind, 'type') === 'dxa' && parseFloat(attr(ind, 'w'))) table.style.marginLeft = `${parseFloat(attr(ind, 'w')) / 15}px`;
+  return true;
+}
 function drawBorders(rows, t, cellEdges) {
   const cols = Math.max(1, ...rows.map((r) => r.reduce((n, x) => Math.max(n, x.c + x.span), 0)));
   const last = rows.length - 1;
@@ -375,6 +392,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
         renderBlock(tc, td);
       }
     }
+    sizeTable(tbl, table);
     drawBorders(grid, st.tableEdges(tbl), st.cellEdges);
     return table;
   }
@@ -1150,7 +1168,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       if (c.namespaceURI !== W) continue;
       if (c.localName === 'p') into.append(renderHfPara(c, ctx, part, list));
       else if (c.localName === 'tbl') {
-        const tb = document.createElement('table'); tb.className = 'de-tbl'; tb.style.width = '100%'; const grid = [];
+        const tb = document.createElement('table'); tb.className = 'de-tbl'; tb.style.width = '100%'; sizeTable(c, tb); const grid = [];
         for (const tr of kids(c, 'tr')) {
           const row = tb.insertRow(); const cells = []; let col = 0; grid.push(cells);
           for (const tc of kids(tr, 'tc')) {
