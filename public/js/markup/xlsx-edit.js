@@ -270,10 +270,20 @@ export async function openXlsxEditor(root, bytes) {
     const { rowY, rowH } = geo;
     return rows.filter((r) => rowH[r]).map((r) => `<div class="xh xrh${r >= s.r1 && r <= s.r2 ? ' on' : ''}" data-row="${r}" style="top:${rowY[r] - rowY[rBase]}px;height:${rowH[r]}px">${r}<span class="rz" data-rzr="${r}"></span></div>`).join('');
   }
+  // The border of a merged range: top and left from its first cell, right from its top-right cell, bottom from its
+  // bottom-left cell (Excel reads each edge from the cells on it).
+  function mergedBorder(m, cell) {
+    const b = { ...(cell.border || {}) };
+    const at = (r, c) => ws.findCell(r, c)?.border || {};
+    if (!b.right?.style) { const e = at(m.r1, m.c2).right; if (e?.style) b.right = e; }
+    if (!b.bottom?.style) { const e = at(m.r2, m.c1).bottom; if (e?.style) b.bottom = e; }
+    return b;
+  }
   function cells(rows, cols, rBase, cBase, s) {
     if (!rows.length || !cols.length) return '';
     const { colX, rowY, colW, rowH, covered } = geo; const v = vs(); const out = [];
     const prot = !!ws.sheetProtection?.sheet; const filt = v.filter;
+    const noGrid = (ws.views || [])[0]?.showGridLines === false; // the sheet hides grid lines (View > Gridlines off in Excel)
     const one = (r, c, w, h) => {
       const cell = ws.findCell(r, c); const val = cell ? valueOf(ws, cell) : null;
       const text = cell ? (showF && cell.formula ? `=${cell.formula}` : shownText(cell, val)) : '';
@@ -284,7 +294,12 @@ export async function openXlsxEditor(root, bytes) {
       if (prot && unlOf(ws).has(addr(r, c))) cls.push('unl');
       else if (prot && cell && cell.protection?.locked !== false) cls.push('lock');
       const err = val && typeof val === 'object' && val.error;
-      const css = `left:${colX[c] - colX[cBase]}px;top:${rowY[r] - rowY[rBase]}px;width:${w}px;height:${h}px;${cell ? cellCss(cell, theme, val) : ''}`;
+      // v2.21: a merged range takes each edge's border from the cells along that edge, as Excel does; a filled cell
+      // hides the grid lines on its edges (they are drawn in the fill colour; the cell's own borders still win).
+      const m = (w !== colW[c] || h !== rowH[r]) && merged(r, c);
+      const look = cell && m ? { font: cell.font, fill: cell.fill, alignment: cell.alignment, border: mergedBorder(m, cell) } : cell;
+      const fill = cell?.fill?.type === 'pattern' && cell.fill.pattern && cell.fill.pattern !== 'none' && hexOf(cell.fill.fgColor, theme);
+      const css = `left:${colX[c] - colX[cBase]}px;top:${rowY[r] - rowY[rBase]}px;width:${w}px;height:${h}px;${fill || noGrid ? `border-right-color:${fill || 'transparent'};border-bottom-color:${fill || 'transparent'};` : ''}${look ? cellCss(look, theme, val) : ''}`;
       const fb = filt && r === filt.ref.r1 && c >= filt.ref.c1 && c <= filt.ref.c2 ? `<button type="button" class="xf${filt.crit.has(c) ? ' on' : ''}" data-fc="${c}" aria-label="Filter column ${colName(c)}">▾</button>` : '';
       const handle = r === s.r2 && c === s.c2 ? '<span class="xfill" data-fill="1" aria-hidden="true"></span>' : '';
       out.push(`<div class="${cls.join(' ')}${err ? ' err' : ''}" data-r="${r}" data-c="${c}" style="${css}"><span class="xt">${esc(text)}</span>${fb}${handle}</div>`);
@@ -1032,7 +1047,7 @@ export async function openXlsxEditor(root, bytes) {
     const k = e.target.value; e.target.value = ''; if (!k) return;
     const v = vs(); const s = norm(v.sel);
     const [fr, fc] = k === 'row' ? [1, 0] : k === 'col' ? [0, 1] : k === 'sel' ? [s.r1 - 1, s.c1 - 1] : [0, 0];
-    structural(() => { ws.views = fr || fc ? [{ state: 'frozen', xSplit: fc, ySplit: fr, topLeftCell: addr(fr + 1, fc + 1) }] : [{}]; }, 'freeze panes');
+    structural(() => { const keep = { ...((ws.views || [])[0] || {}) }; delete keep.state; delete keep.xSplit; delete keep.ySplit; delete keep.topLeftCell; ws.views = fr || fc ? [{ ...keep, state: 'frozen', xSplit: fc, ySplit: fr, topLeftCell: addr(fr + 1, fc + 1) }] : [keep]; }, 'freeze panes');
     v.fr = fr; v.fc = fc; view.set(ws, v); paint();
   };
 
