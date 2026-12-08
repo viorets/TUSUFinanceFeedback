@@ -20,6 +20,45 @@ const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const SVG = 'http://www.w3.org/2000/svg';
 const THAI = /[฀-๿]/;
+// Word's widow/orphan control when a file doesn't say (checked against Word's own page breaks).
+const WIDOW_DEFAULT = true;
+const GRAPH = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'grapheme' }) : null;
+// v2.21 page breaks: Word's single line height for a font, as [ascent, descent, leading] in em. Word lays out lines with
+// the font's Windows metrics (usWinAscent/usWinDescent) plus the extra of its hhea line gap, not with the browser's.
+// Read from the fonts' files. A font not listed: measured in the browser; not installed: Arial's (Latin) or Browallia
+// New's (Thai), what Word on Windows used for a missing Arial Unicode MS.
+const WORD_METRICS = {
+  Arial: [0.905, 0.212, 0.033], Calibri: [0.952, 0.269, 0], Cambria: [0.95, 0.222, 0], 'Times New Roman': [0.891, 0.216, 0.042],
+  Tahoma: [1.0, 0.207, 0], Verdana: [1.005, 0.21, 0], Georgia: [0.917, 0.219, 0], 'Segoe UI': [1.079, 0.251, 0],
+  'Leelawadee UI': [1.079, 0.251, 0], Leelawadee: [0.957, 0.239, 0], 'Cordia New': [0.898, 0.488, 0], CordiaUPC: [0.898, 0.488, 0],
+  'Angsana New': [0.941, 0.41, 0], AngsanaUPC: [0.941, 0.41, 0], 'Browallia New': [0.864, 0.385, 0], BrowalliaUPC: [0.864, 0.385, 0],
+  EucrosiaUPC: [0.839, 0.385, 0], FreesiaUPC: [0.838, 0.361, 0], DilleniaUPC: [0.885, 0.42, 0], IrisUPC: [0.838, 0.427, 0],
+  JasmineUPC: [0.748, 0.309, 0], KodchiangUPC: [0.699, 0.284, 0], LilyUPC: [0.698, 0.255, 0],
+  'TH Sarabun New': [0.844, 0.457, 0.03], 'TH SarabunPSK': [0.85, 0.46, 0], 'TH Sarabun PSK': [0.85, 0.46, 0], Sarabun: [1.286, 0.567, 0],
+  'Noto Sans Thai': [1.061, 0.45, 0], 'LINE Seed Sans TH': [1.144, 0.44, 0],
+  Symbol: [1.005, 0.22, 0], Wingdings: [0.899, 0.211, 0], 'Courier New': [0.833, 0.3, 0], // list bullets
+};
+const metricCache = new Map(); let mctx = null;
+function wordMetric(font, thai) {
+  if (WORD_METRICS[font]) return WORD_METRICS[font];
+  const key = `${font}|${thai}`; if (metricCache.has(key)) return metricCache.get(key);
+  mctx ||= document.createElement('canvas').getContext('2d');
+  let m = WORD_METRICS[thai ? 'Browallia New' : 'Arial'];
+  const probe = 'mmmmmmmmmmlli กขคฐ';
+  const installed = font && ['monospace', 'serif'].some((g) => { mctx.font = `72px ${g}`; const w0 = mctx.measureText(probe).width; mctx.font = `72px "${font}", ${g}`; return mctx.measureText(probe).width !== w0; });
+  if (installed) { mctx.font = `100px "${font}"`; const t = mctx.measureText(thai ? 'กฐ' : 'Hg'); if (t.fontBoundingBoxAscent) m = [t.fontBoundingBoxAscent / 100, t.fontBoundingBoxDescent / 100, 0]; }
+  metricCache.set(key, m); return m;
+}
+// An "auto" (multiple) line spacing as Word lays it out: the tallest ascent + descent + leading of the paragraph's
+// fonts, times line/240, in pt. fonts: [[name, size pt, thai]]. marker: a list bullet's [name, size]: where it is taller
+// than the text, Word adds the difference once (not multiplied), as its PDFs of list paragraphs show.
+function autoLine(fonts, line, marker) {
+  let a = 0, d = 0, g = 0;
+  for (const [f, size, thai] of fonts) { const [fa, fd, fg] = wordMetric(f, thai); a = Math.max(a, fa * size); d = Math.max(d, fd * size); g = Math.max(g, fg * size); }
+  let extra = 0;
+  if (marker) { const [ma, md] = wordMetric(marker[0], false); extra = Math.max(0, ma * marker[1] - a) + Math.max(0, md * marker[1] - d); }
+  return `${((a + d + g) * line / 240 + extra).toFixed(2)}pt`;
+}
 const HIGHLIGHT = { darkYellow: '#808000', lightGray: '#d3d3d3', darkGray: '#a9a9a9' }; // the rest are CSS colour names
 const EMU = 9525; // drawing units per screen pixel (96 dpi)
 // Fonts offered (after the ones the file uses). The page and Word show a font only where it is installed; LINE Seed
@@ -95,6 +134,7 @@ function styleReader(stylesXml, themeXml, numberingXml) {
   function pProps(pPr) {
     const o = {}; if (!pPr) return o;
     const jc = kid(pPr, 'jc'); if (jc) o.jc = val(jc);
+    for (const k of ['keepNext', 'keepLines', 'widowControl', 'contextualSpacing']) { const e = kid(pPr, k); if (e) o[k] = on(e); } // v2.21: page breaks
     const sp = kid(pPr, 'spacing');
     if (sp) { for (const k of ['before', 'after', 'line']) { const v = attr(sp, k); if (v) o[k] = +v; } if (attr(sp, 'lineRule')) o.lineRule = attr(sp, 'lineRule'); }
     const ind = kid(pPr, 'ind');
@@ -365,10 +405,13 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     const mark = items[i]?.marker ?? (lv ? marker(lv, ilvl) : null); // a redrawn paragraph keeps its number
     if (mark) { div.classList.add('de-li'); div.dataset.marker = mark; if (lv?.r.b) div.style.setProperty('--mark-weight', 'bold'); }
     items[i] = { p, div, text: null, marker: mark }; // taken before the runs: a text box inside gets the next number
+    const fonts = []; // v2.21: the fonts on the paragraph's lines, for Word's line height
     for (const r of p.getElementsByTagNameNS(W, 'r')) {
       if (ancestor(r, 'p') !== p || ancestor(r, 'del') || inFallback(r)) continue;
       const rp = st.run(r, pr);
       const text = [...r.children].filter(isPiece).map(pieceText).join('');
+      if (THAI.test(text)) fonts.push([rp.cs || rp.ascii, (rp.szCs ?? rp.sz) || 11, true]);
+      if (/[^\s฀-๿]/.test(text)) fonts.push([rp.ascii || rp.cs, rp.sz || 11, false]);
       let span = null;
       for (const c of r.children) {
         if (isPiece(c)) {
@@ -382,6 +425,21 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
         }
       }
     }
+    // v2.21 "Don't add space between paragraphs of the same style" (List Paragraph has it): no space after when the next
+    // paragraph has the same style, none before when the previous one does
+    if (pp.contextualSpacing) {
+      const sid = (x) => val(kid(kid(x, 'pPr'), 'pStyle')) || '';
+      const sib = (dir) => { let x = p[dir]; while (x && !(x.namespaceURI === W && x.localName === 'p') && !(x.namespaceURI === W && x.localName === 'tbl')) x = x[dir]; return x?.localName === 'p' ? x : null; };
+      const prev = sib('previousElementSibling'); const next = sib('nextElementSibling');
+      if (next && sid(next) === sid(p)) div.style.marginBottom = '0';
+      if (prev && sid(prev) === sid(p)) div.style.marginTop = '0';
+    }
+    // v2.21: the paragraph's base font is its first run's, so the line's strut is the same size as its text (a smaller
+    // base font made every line a pixel or so taller than line-height, and pages broke early)
+    const first = div.querySelector(':scope > span'); if (first) { div.style.fontFamily = first.style.fontFamily; div.style.fontSize = first.style.fontSize; }
+    let bullet = null;
+    if (mark) { const mr = st.run(kid(p, 'pPr'), pr); bullet = [lv?.r.ascii || mr.ascii, lv?.r.sz || mr.sz || 11]; } // its level's font, at the paragraph mark's size
+    if (!pp.lineRule || pp.lineRule === 'auto') div.style.lineHeight = autoLine(fonts.length ? fonts : [[own.ascii || own.cs, own.sz || 11, false]], pp.line || 240, bullet);
     div.contentEditable = 'plaintext-only'; if (div.contentEditable !== 'plaintext-only') div.contentEditable = 'true';
     divOf.set(p, div);
     return div;
@@ -1116,6 +1174,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   const hfLayer = document.createElement('div'); hfLayer.className = 'de-hfl';
   page.classList.add('de-paged');
   let pgT = 0; // the next layout of the pages, after a pause
+  let pgObs = null; // watches the page for edits (set up below)
   function pagedLayers() { page.prepend(frames); page.append(hfLayer); schedulePaginate(); } // also after Undo redraws the page
   pagedLayers();
   const settingsXml = await text('word/settings.xml');
@@ -1271,18 +1330,35 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       const newSec = bi > 0 && blocks[bi - 1].sec !== sec && secs[sec].type !== 'continuous';
       const br = breaksOf(el);
       if (el.tagName === 'TABLE') [...el.rows].forEach((tr, ri) => units.push({ el: tr, sec, force: ri === 0 && newSec }));
-      else units.push({ el, sec, force: newSec || br.before, after: br.after });
+      else {
+        const x = el.classList.contains('de-p') && xmlOf(el); const pp = x ? st.para(x).p : {};
+        units.push({ el, sec, force: newSec || br.before, after: br.after, keepNext: !!pp.keepNext, keepLines: !!pp.keepLines, widow: pp.widowControl ?? WIDOW_DEFAULT });
+      }
     });
+    clearSpacers();
     units.forEach((u) => { u.el.style.transform = ''; u.el.classList?.remove('de-pgtop'); });
     const pr = page.getBoundingClientRect(); const z = pr.width / page.offsetWidth || 1;
     const nat = units.map((u) => { const r = u.el.getBoundingClientRect(); return [(r.top - pr.top) / z, r.height / z]; });
     const stride = PG + GAP; const cTop = (k, s) => k * stride + secs[s].top; const cBot = (k, s) => k * stride + PG - secs[s].bottom;
     const pages = [{ sec: units[0].sec, used: false }]; let k = 0; let push = 0; let breakNext = false;
+    let spAcc = 0; // the height of the page-break spacers put in so far (they move everything after them down)
     units.forEach((u, n) => {
-      let top = nat[n][0] + push; const h = nat[n][1];
+      let top = nat[n][0] + spAcc + push; let h = nat[n][1];
       const next = () => { k++; pages[k] = { sec: u.sec, used: false }; push += cTop(k, u.sec) - top; top = cTop(k, u.sec); };
       if ((u.force || breakNext) && pages[k].used) next();
-      while (pages[k].used && top + h > cBot(k, pages[k].sec) + 0.5) next();
+      // v2.21 keep with next: a heading goes to the next page with the first lines (or row) of what follows it
+      const m = n + 1;
+      if (u.keepNext && pages[k].used && units[m] && top + h <= cBot(k, pages[k].sec) + 0.5) {
+        const nh = units[m].el.tagName === 'TR' ? nat[m][1] : Math.min(nat[m][1], 2 * lineHt(units[m].el));
+        if (top + (nat[m][0] - nat[n][0]) + nh > cBot(k, pages[k].sec) + 0.5) next();
+      }
+      // v2.21: a paragraph that crosses the page bottom is split between its lines, as Word does; one that can't be
+      // split there (a table row, Keep lines together, too few lines for widow/orphan control) moves whole
+      for (let guard = 0; top + h > cBot(k, pages[k].sec) + 0.5 && guard < 100; guard++) {
+        const add = u.el.tagName === 'TR' ? null : splitPara(u, push, cTop(k, pages[k].sec), cBot(k, pages[k].sec), cTop(k + 1, u.sec), pr, z);
+        if (add == null) { if (!pages[k].used) break; next(); continue; }
+        spAcc += add; h += add; pages[k].used = true; k++; pages[k] = { sec: u.sec, used: true };
+      }
       if (u.el.tagName === 'TR' && !pages[k].used && n && units[n - 1].el.parentElement === u.el.parentElement) u.el.classList.add('de-pgtop');
       pages[k].used = true; breakNext = !!u.after;
       if (push) u.el.style.transform = `translateY(${push}px)`;
@@ -1297,6 +1373,51 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     page.style.minHeight = `${pages.length * stride - GAP}px`;
     frames.innerHTML = pages.map((_, i) => `<div class="de-pf" style="top:${i * stride}px;width:${PW}px;height:${PG}px"></div>`).join('');
     drawHf(secs); layout();
+    pgObs?.takeRecords(); // the spacers put in here are not edits: no new layout for them
+  }
+  // ---------- page breaks inside a paragraph (v2.21) ----------
+  // A spacer is a full-width, non-editable inline block: it takes a line of its own, as tall as the gap to the next
+  // page's top margin, so the lines after it start there. The line before it still wraps (and justifies) as before.
+  // It has no text: textOf, lenTo and pointAt read past it, and it never reaches the file. Removed before each layout.
+  function clearSpacers() {
+    for (const sp of [...page.querySelectorAll('.de-pgsp')]) { const par = sp.parentNode; sp.remove(); par?.normalize(); }
+  }
+  function lineHt(el) { const cs = getComputedStyle(el); const v = parseFloat(cs.lineHeight); return Number.isFinite(v) ? v : parseFloat(cs.fontSize) * 1.2; }
+  // The lines of a paragraph as laid out now: where each starts in the text and the top of its first letter (page units).
+  function linesOf(div, pr, z) {
+    const out = []; const r = document.createRange(); const walk = document.createTreeWalker(div, NodeFilter.SHOW_TEXT); let last = null;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      for (const { segment, index } of GRAPH ? GRAPH.segment(t.data) : [...t.data].map((c, i) => ({ segment: c, index: i }))) {
+        if (!segment.trim()) continue; // a space can hang at the end of a line
+        r.setStart(t, index); r.setEnd(t, index + segment.length); const q = r.getClientRects()[0]; if (!q) continue;
+        const top = (q.top - pr.top) / z;
+        if (!last || top > last.top + q.height / z / 2) { last = { node: t, idx: index, top }; out.push(last); }
+      }
+    }
+    return out;
+  }
+  // Splits paragraph unit u where it crosses `bottom`: the first line that doesn't fit (keeping 2 lines on each page
+  // under widow/orphan control) starts at nextTop. Returns the spacer's height, or null when it can't split there.
+  function splitPara(u, push, from, bottom, nextTop, pr, z) {
+    const div = u.el;
+    if (u.keepLines || !div.classList.contains('de-p') || div.querySelector('.de-img, .de-shape')) return null;
+    const lines = linesOf(div, pr, z); if (lines.length < 2) return null;
+    const cs = getComputedStyle(div); const dr = div.getBoundingClientRect();
+    const inTop = (dr.top - pr.top) / z + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const inBot = (dr.bottom - pr.top) / z - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth);
+    const off = lines[0].top - inTop; // the first letter's top below its line's top
+    const box = (i) => [lines[i].top - off + push, (i + 1 < lines.length ? lines[i + 1].top - off : inBot) + push];
+    const first = lines.findIndex((_, i) => box(i)[0] >= from - 1); if (first < 0) return null;
+    let j = lines.findIndex((_, i) => i >= first && box(i)[1] > bottom + 0.5); if (j < 0) return null;
+    const min = u.widow ? 2 : 1;
+    if (lines.length - j < min) j = lines.length - min;
+    if (j <= 0 || j - first < min) return null;
+    const gap = nextTop - box(j)[0]; if (gap <= 0) return null;
+    const { node, idx } = lines[j]; const at = idx ? node.splitText(idx) : node;
+    const sp = document.createElement('span'); sp.className = 'de-pgsp'; sp.contentEditable = 'false'; sp.setAttribute('aria-hidden', 'true');
+    sp.style.cssText = `display:inline-block;width:100%;height:${gap}px;vertical-align:top`;
+    at.parentNode.insertBefore(sp, at);
+    return gap;
   }
   function drawHf(secs) {
     if (hfLayer.querySelector('.de-hfbox:focus')) return; // not while one is being typed in
@@ -1320,8 +1441,8 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   for (const path of Object.values(rels)) if (/\/(header|footer)\d*\.xml$/.test(path)) await loadPart(path);
   document.fonts?.ready.then(paginate); paginate();
   // the text changed (typing, Undo, Save redrawing a paragraph): lay the pages out again; not for the layers' own changes
-  new MutationObserver((ms) => { if (ms.some((m) => { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; return !el?.closest('.de-frames, .de-hfl, .de-layer'); })) schedulePaginate(); })
-    .observe(page, { childList: true, subtree: true, characterData: true });
+  pgObs = new MutationObserver((ms) => { if (ms.some((m) => { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; return !el?.closest('.de-frames, .de-hfl, .de-layer'); })) schedulePaginate(); });
+  pgObs.observe(page, { childList: true, subtree: true, characterData: true });
 
   // ---------- typing in headers and footers (their text keeps the file's format) ----------
   const hfBtn = root.querySelector('#de-hf'); const pnBtn = root.querySelector('#de-pn');
