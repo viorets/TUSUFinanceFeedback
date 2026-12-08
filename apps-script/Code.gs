@@ -104,7 +104,8 @@ const TABS = {
     'Finished At', 'Finished By'], // Finished (v2.16): "Mark as finished" on the card (setFinished_)
   Pitching_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
   OrgPrePitch: ['Org Ref', 'Feedback Note', 'Budget Form Feedback File', 'Updated At', 'Updated By', 'Budget Form Feedback File JSON'],
-  OrgPitching: ['Org Ref', 'Correct Excel File', 'Updated At', 'Updated By', 'Correct Excel File JSON'],
+  OrgPitching: ['Org Ref', 'Correct Excel File', 'Updated At', 'Updated By', 'Correct Excel File JSON',
+    'Finished At', 'Finished By'], // Finished (v2.21): "Mark as finished" on the Correct Excel box (setOrgFinished_)
   Export_Log: ['Logged At', 'By', 'Parts', 'Format'],
   Resubmission: ['Project Ref', 'Org Ref', 'Project Name', 'Decision', 'Updated At', 'Updated By', 'Feedback'], // Feedback (v2.10): required for Not Approved
   Resubmission_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
@@ -118,6 +119,8 @@ const TABS = {
 // Pre-pitch is for self-noting since v2.2: nothing there is required or tracked.
 const QUESTIONS = {
   'pitch.summary': false, 'pitch.finalBudget': true, 'pitch.noted': false, 'resub.decision': true,
+  // v2.21: the project marked finished; the organization's Correct Excel file marked finished (counts for each project)
+  'pitch.finished': false, 'pitch.excelFinished': false,
 };
 // Cells that hold files: written as file names linked to Drive, read back from those links (filesIn_).
 const FILE_COLS = ['Docx Feedback File', 'PDF Feedback File', 'Noted Documents', 'Correct Excel File', 'Budget Form Feedback File', 'Documents'];
@@ -143,7 +146,7 @@ const ACTIONS = {
   setOrgStatus: setOrgStatus_, saveTexts: saveTexts_, saveRequired: saveRequired_, savePhases: savePhases_,
   exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_,
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
-  saveOrgPitching: saveOrgPitching_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
+  saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
   presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
 };
@@ -185,6 +188,7 @@ function boot_(req, user) {
   const core = cached_('boot', function () {
     const s = subs_();
     const pitch = byKey_(feedbackRows_('Pitching'), 'Project Ref');
+    const xlRows = byKey_(tabRows_('OrgPitching'), 'Org Ref'); // v2.21: Correct Excel finished (pitchDone_)
     const resub = byKey_(tabRows_('Resubmission'), 'Project Ref');
     const ph = phases_();
     const orgs = {};
@@ -219,7 +223,7 @@ function boot_(req, user) {
     });
     s.projects.forEach(function (p) {
       const x = org(p['Org Ref']); const ref = p['Project Ref'];
-      const pendP = ph.pitching && !pitchDone_(pitch[ref]);
+      const pendP = ph.pitching && !pitchDone_(pitch[ref], xlRows[p['Org Ref']]);
       const pendR = ph.resubmit && !resubDone_(resub[ref]);
       if (pendP || pendR) x.pending++;
       if (pendP) x.pp++;
@@ -599,12 +603,37 @@ function saveOrgPitching_(req, user) {
   const at = rowOf_(sh, o.org);
   const old = (at && rowAt_(sh, at)) || {};
   const now = new Date();
-  const row = { 'Org Ref': o.org, 'Correct Excel File': one_(excel), 'Updated At': now, 'Updated By': user.email };
+  const row = { 'Org Ref': o.org, 'Correct Excel File': one_(excel), 'Updated At': now, 'Updated By': user.email,
+    'Finished At': old['Finished At'] || '', 'Finished By': old['Finished By'] || '' }; // a new file keeps the mark (as a project's answers do)
   if (logText_(old['Correct Excel File']) === logText_(row['Correct Excel File'])) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
   fresh_(at && old, req.base);
   stillOpen_(o.org);
   saveRow_(sh, TABS.OrgPitching, row, at);
   tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel file', cell_(logText_(old['Correct Excel File'])), cell_(logText_(row['Correct Excel File']))]);
+  bump_('OrgPitching', 'Pitching_Log');
+  return { orgPitch: orgPitchOut_(row), changed: 1 };
+}
+
+// "Mark as finished" on the Correct Excel box (v2.21), like setFinished_ for a project: needs a saved file; logged in
+// Pitching_Log with an empty Project Ref. finished = false undoes it.
+function setOrgFinished_(req, user) {
+  need_(user, 'Staff');
+  const o = org__(req.org);
+  open_(o.org);
+  phaseOn_('pitching');
+  const sh = tab_('OrgPitching');
+  const at = rowOf_(sh, o.org);
+  const old = (at && rowAt_(sh, at)) || {};
+  const is = req.finished === true ? 'Yes' : '';
+  if (is && !files_(old['Correct Excel File']).length) throw new Error('Save a Correct Excel file first');
+  const was = old['Finished At'] ? 'Yes' : '';
+  if (was === is) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
+  const now = new Date();
+  const row = { 'Org Ref': o.org, 'Correct Excel File': files_(old['Correct Excel File']), 'Updated At': old['Updated At'] || '', 'Updated By': old['Updated By'] || '',
+    'Finished At': is ? now : '', 'Finished By': is ? user.email : '' };
+  stillOpen_(o.org);
+  saveRow_(sh, TABS.OrgPitching, row, at);
+  tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel finished', was, is]);
   bump_('OrgPitching', 'Pitching_Log');
   return { orgPitch: orgPitchOut_(row), changed: 1 };
 }
@@ -1419,8 +1448,10 @@ function finished_(r) {
 }
 // Pitching / Re-submission done = every required question answered (Owner's choices; keep in step with
 // UNFINISHED in public/js/project.js).
-function pitchDone_(r) {
+function pitchDone_(r, xl) {
   r = r || {};
+  if (isReq_('pitch.finished') && !r['Finished At']) return false; // v2.21
+  if (isReq_('pitch.excelFinished') && !(xl && xl['Finished At'])) return false; // v2.21: the organization's Correct Excel box
   if (isReq_('pitch.summary') && !String(r['Summary'] || '').trim()) return false;
   if (isReq_('pitch.finalBudget') && num_(r['Final Approved Budget']) == null) return false;
   if (isReq_('pitch.noted') && !notedPair_(r['Noted Documents']).length) return false; // v2.15: either file counts
@@ -1788,7 +1819,8 @@ function orgPitchRow_(ref) {
 }
 function orgPitchOut_(r) {
   if (!r) return null;
-  return { file: files_(r['Correct Excel File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '' };
+  return { file: files_(r['Correct Excel File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '',
+    finished: r['Finished At'] ? { at: iso_(r['Finished At']), by: r['Finished By'] || '' } : null };
 }
 
 // Budget-form feedback row of one organization (or null).
