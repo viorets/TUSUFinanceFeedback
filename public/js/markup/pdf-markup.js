@@ -16,7 +16,7 @@
 // filling (Feedback passes all false).
 import { normHex, pairHex } from './hex-color.js';
 import { clipboardImage, dropStamp, keepStamp, pasteFailed, recentStamps, stampImage } from './signatures.js';
-import { addFontFile, fontFile, fontStack, loadFontkit, loadUserFonts, siteFont, textWriter } from './pdf-realtext.js';
+import { SPREAD, addFontFile, fontFile, fontStack, lineRuns, loadFontkit, loadUserFonts, siteFont, spreadPieces, textWriter } from './pdf-realtext.js';
 import { currentTheme } from './themes.js';
 import { pageParagraphs } from './pdf-text.js';
 import { STYLES as TABLE_STYLES, looks } from './word-table.js';
@@ -70,10 +70,14 @@ const LISTS = [
   ['number', listIcon('<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4.5h1.2V9M3.6 9h2.6" stroke-width="1.5"/><path d="M3.7 14.3c.3-.6 1.9-.8 2 .3.1.9-2.3 2-2.3 3.4h2.5" stroke-width="1.5"/>'), 'Numbering', 'ลำดับเลข'],
 ];
 const LIST_MARK = /^(• |(\d+)\. )/;
+// The CSS text-align of an alignment: Thai distributed shows as justify while typing (spread by spreadView otherwise).
+const cssAlign = (a) => (a === 'thai' ? 'justify' : a);
 const ALIGN = [
   ['left', alignIcon('M4 6h16M4 10h10M4 14h16M4 18h10'), 'Align left', 'ชิดซ้าย'],
   ['center', alignIcon('M4 6h16M7 10h10M4 14h16M7 18h10'), 'Centre', 'กึ่งกลาง'],
   ['right', alignIcon('M4 6h16M10 10h10M4 14h16M10 18h10'), 'Align right', 'ชิดขวา'],
+  ['justify', alignIcon('M4 6h16M4 10h16M4 14h16M4 18h10'), 'Justify', 'เต็มแนว'], // v2.21
+  ['thai', alignIcon('M4 6h16M4 10h16M4 14h16M4 18h16M7 21h2M11 21h2M15 21h2'), 'Thai distributed', 'กระจายแบบไทย'],
 ];
 
 // ---------- Stamp and sign: images (PNG/JPG) placed as marks ----------
@@ -482,6 +486,25 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     c.style.cssText = `left:${x * p.scale}px;top:${y * p.scale}px;width:${w * p.scale}px;height:${h * p.scale}px;background:${m.cover.bg}`;
     return c;
   }
+  // v2.21: Justify / Thai distributed on screen, laid out as the download lays it out: the box keeps its text (for
+  // editing and for where lines wrap) but shows none of it; a copy over it has each wrapped line spread to the box
+  // width with spreadPieces. Removed when the box opens for typing (plain CSS justify then).
+  function spreadView(b, m, p) {
+    const v = document.createElement('div'); v.className = 'mk-spread'; v.dataset.for = m.id; v.setAttribute('aria-hidden', 'true');
+    v.style.cssText = `${b.style.cssText};text-align:left;white-space:pre`;
+    const lines = lineRuns(wrapRunsIn(b, runsOf(m)));
+    b.classList.add('mk-spread-src'); b.after(v);
+    const sc = v.getBoundingClientRect().width / (v.offsetWidth || 1) || 1; const W = m.wrap * p.scale;
+    for (const { runs, soft } of lines) {
+      const ln = document.createElement('div'); ln.style.minHeight = `${m.lh || TEXT.lineHeight}em`; v.append(ln);
+      if (!soft) { runs.forEach((r) => ln.append(runNode(r))); continue; }
+      const { pieces, gaps } = spreadPieces(runs, m.align);
+      const spans = pieces.map((r) => { const s = document.createElement('span'); s.append(runNode(r)); ln.append(s); return s; });
+      const rg = document.createRange(); rg.selectNodeContents(ln); const natural = rg.getBoundingClientRect().width / sc;
+      const gap = gaps && natural < W * 1.08 ? (W - natural) / gaps : 0;
+      if (gap) pieces.forEach((r, i) => { if (r.gap) spans[i].style.marginRight = `${gap}px`; });
+    }
+  }
   function paint() {
     syncPages();
     pages.forEach((p, i) => {
@@ -493,12 +516,13 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
           b.className = `mk-box${st.sel === m.id ? ' on' : ''}`; b.dataset.id = m.id;
           runsOf(m).forEach((r) => b.append(runNode(r)));
           b.style.cssText = `left:${m.x * p.scale}px;top:${m.y * p.scale}px;color:${m.color};font-size:${m.size * p.scale}px;font-family:${fontStack(fontOf(m))};line-height:${m.lh || TEXT.lineHeight}`
-            + (m.wrap ? `;width:${m.wrap * p.scale}px;white-space:pre-wrap` : '') + (m.align ? `;text-align:${m.align}` : '');
+            + (m.wrap ? `;width:${m.wrap * p.scale}px;white-space:pre-wrap` : '') + (m.align ? `;text-align:${cssAlign(m.align)}` : '');
           // An edited paragraph: the original is hidden under the page's own background colour. v2.21: not while the
           // paragraph is untouched (just clicked): the page shows as it is, the box's text is invisible, the caret is not.
           if (m.cover && !m.cover.untouched) p.boxes.append(coverEl(m, p));
           if (m.cover?.untouched) { b.classList.add('mk-untouched'); b.style.caretColor = m.color; }
           p.boxes.append(b);
+          if (SPREAD(m.align) && m.wrap && !m.cover?.untouched) spreadView(b, m, p);
           if (m.cover && !m.cover.untouched) { // a PDF cannot move the text below down: say so when the edit needs more room than it had
             const over = b.offsetHeight > (m.cover.box[3] + m.size * 0.6) * p.scale;
             b.classList.toggle('mk-over', over); b.title = over ? 'Longer than the original: it may overlap the text below' : '';
@@ -598,7 +622,9 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     if (!m || (m.align || 'left') === v) return;
     if (!ed) snapshot(); // an open box took its snapshot when it opened
     if (v === 'left') delete m.align; else m.align = v;
-    if (ed) { ed.style.textAlign = v; updateFmt(); } else changed();
+    // v2.21: justify needs a width: a box that never wrapped keeps the width it has now
+    if (SPREAD(v) && !m.wrap) { const pv = pages[m.page]; const el = ed || pv?.boxes.querySelector(`[data-id="${m.id}"]`); if (el && pv) m.wrap = el.offsetWidth / pv.scale; }
+    if (ed) { ed.style.textAlign = cssAlign(v); if (m.wrap) { ed.style.width = `${m.wrap * pages[m.page].scale}px`; ed.style.whiteSpace = 'pre-wrap'; } updateFmt(); } else changed();
   }
   // B / I / U / S / highlight: on the selected characters of the open box, or on the whole picked box.
   function format(cmd) {
@@ -1204,6 +1230,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const m = st.marks.find((x) => x.id === id); if (!m) return;
     const b = p.boxes.querySelector(`[data-id="${id}"]`); if (!b || b.classList.contains('editing')) return;
     if (!fresh) snapshot();
+    b.classList.remove('mk-spread-src'); p.boxes.querySelector(`.mk-spread[data-for="${id}"]`)?.remove(); // v2.21
     b.contentEditable = 'true'; b.spellcheck = false;
     b.classList.add('editing'); exec('styleWithCSS', false);
     b.focus({ preventScroll: true });
@@ -1276,11 +1303,11 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const lh = u.lines > 1 ? u.lh * u.size / size : TEXT.lineHeight; // the same line pitch as the PDF's
     snapshot();
     const m = {
-      id: uid(), page: n, type: 'text', x: u.align ? u.col[0] : u.box[0] + 1, y: u.first - ((lh * size - asc - desc) / 2 + asc), align: u.align,
+      id: uid(), page: n, type: 'text', x: u.align && u.align !== 'justify' ? u.col[0] : u.box[0] + 1, y: u.first - ((lh * size - asc - desc) / 2 + asc), align: u.align,
       runs: u.runs.map((r) => ({ t: r.t, ...(r.b ? { b: 1 } : {}), ...(r.i ? { i: 1 } : {}) })), text: u.text, color: ink, size, font, lh,
       // wrap width: a paragraph keeps its own width; one line may run to the page's text margin; centred text
-      // stays centred in the page's text column; right-aligned text keeps its own right edge
-      wrap: u.align === 'right' ? u.box[0] + u.box[2] - 1 - u.col[0] : u.align ? u.col[1] - u.col[0] : u.lines > 1 ? u.box[2] + u.size * 0.3 : Math.max(u.box[2], u.col[1] - u.box[0]) + u.size * 0.3,
+      // stays centred in the page's text column; right-aligned text keeps its own right edge; justified text its own width
+      wrap: u.align === 'justify' ? u.box[2] - 2 : u.align === 'right' ? u.box[0] + u.box[2] - 1 - u.col[0] : u.align ? u.col[1] - u.col[0] : u.lines > 1 ? u.box[2] + u.size * 0.3 : Math.max(u.box[2], u.col[1] - u.box[0]) + u.size * 0.3,
       cover: { key, box: u.box, bg, scan: !!p.scanned, rects: u.rects.map(([x0, y0, x1, y1]) => [x0 - u.size * 0.8, y0, x1, y1]), untouched: true },
     };
     st.marks.push(m); st.sel = m.id; paint(); refreshBar(); editBox(p, m.id, true); // v2.21: nothing changed yet (untouched)
@@ -1321,7 +1348,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const pv = pages[m.page]; const box = pv?.boxes.querySelector(`[data-id="${m.id}"]`);
     return box ? wrapRunsIn(box, runsOf(m)) : runsOf(m);
   }
-  // The runs with a line break where the text in `box` wraps on screen.
+  // The runs with a line break where the text in `box` wraps on screen ('\u2028', so justify knows which lines wrapped).
   function wrapRunsIn(box, runs) {
     const breaks = new Set(); let off = 0; let top = null; const r = document.createRange();
     const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
@@ -1336,7 +1363,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const out = []; off = 0;
     for (const run of runs) {
       let t = '';
-      for (const ch of run.t) { if (breaks.has(off)) t = `${t.replace(/ $/, '')}\n`; t += ch; off++; }
+      for (const ch of run.t) { if (breaks.has(off)) t = `${t.replace(/ $/, '')}\u2028`; t += ch; off++; } // v2.21: \u2028 = wrapped here (lineRuns)
       out.push({ ...run, t });
     }
     return out;
@@ -1666,15 +1693,23 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
 async function textPng(m) {
   const k = 4; const px = m.size * k; const lh = m.size * TEXT.lineHeight * k; const fam = fontStack(fontOf(m));
   const fontFor = (r) => `${r.i ? 'italic ' : ''}${r.b ? 'bold ' : ''}${px}px ${fam}`;
-  const lines = [[]];
-  runsOf(m).forEach((r) => r.t.split('\n').forEach((piece, i) => { if (i) lines.push([]); if (piece) lines.at(-1).push({ ...r, t: piece }); }));
+  const lines = lineRuns(runsOf(m));
   const c = document.createElement('canvas'); const ctx = c.getContext('2d');
   ctx.font = fontFor({}); const mt = ctx.measureText('Hg');
   const asc = mt.fontBoundingBoxAscent ?? px * 0.8; const desc = mt.fontBoundingBoxDescent ?? px * 0.25;
-  const lay = lines.map((l) => { let x = 0; return l.map((r) => { ctx.font = fontFor(r); const w = ctx.measureText(r.t).width; const o = { r, x, w }; x += w; return o; }); });
+  const widthOf = (rs) => rs.reduce((s, r) => { ctx.font = fontFor(r); return s + ctx.measureText(r.t).width; }, 0);
+  const lay = lines.map(({ runs, soft }) => {
+    let rs = runs; let gap = 0;
+    if (soft && m.wrap && SPREAD(m.align)) { // v2.21: justify / Thai distributed, as pdf-realtext draws it
+      const sp = spreadPieces(runs, m.align); const extra = m.wrap * k - widthOf(runs);
+      if (sp.gaps && extra > -m.wrap * k * 0.08) { rs = sp.pieces; gap = extra / sp.gaps; } // slightly wide: tightened
+    }
+    let x = 0;
+    return rs.map((r) => { ctx.font = fontFor(r); const w = ctx.measureText(r.t).width + (r.gap ? gap : 0); const o = { r: r.gap ? { ...r, t: r.t.replace(/ +$/, '') } : r, x, w }; x += w; return o; });
+  });
   const pad = Math.max(0, (asc + desc - lh) / 2); // tall Thai fonts reach above and below the line box
   const lineW = (l) => (l.length ? l.at(-1).x + l.at(-1).w : 0);
-  let W = Math.max(1, ...lay.map(lineW)) + px * 0.15 + 2 * k;
+  let W = Math.max(1, ...lay.map(lineW), SPREAD(m.align) ? (m.wrap || 0) * k : 0) + px * 0.15 + 2 * k;
   if (m.align === 'center' || m.align === 'right') { // place each line in the box's width (or its longest line), as on screen
     const span = Math.max(...lay.map(lineW), (m.wrap || 0) * k); W = Math.max(W, span);
     lay.forEach((l) => { const dx = (span - lineW(l)) / (m.align === 'center' ? 2 : 1); l.forEach((o) => { o.x += dx; }); });

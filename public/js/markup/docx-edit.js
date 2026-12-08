@@ -251,10 +251,23 @@ function formatNumber(n, fmt) {
 }
 const BULLETS = { '': '•', '': '▪', '': '➢', '': '✓', '': '❖', '': '◦', o: '◦' };
 
+// Alignment buttons (v2.21): w:jc values, with the PDF editor's icons.
+const alignSvg = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const JC = [
+  ['left', 'M4 6h16M4 10h10M4 14h16M4 18h10', 'Align left', 'ชิดซ้าย'],
+  ['center', 'M4 6h16M7 10h10M4 14h16M7 18h10', 'Centre', 'กึ่งกลาง'],
+  ['right', 'M4 6h16M10 10h10M4 14h16M10 18h10', 'Align right', 'ชิดขวา'],
+  ['both', 'M4 6h16M4 10h16M4 14h16M4 18h10', 'Justify', 'เต็มแนว'],
+  ['thaiDistribute', 'M4 6h16M4 10h16M4 14h16M4 18h16M7 21h2M11 21h2M15 21h2', 'Thai distributed', 'กระจายแบบไทย'],
+];
+// w:pPr children that come after w:jc in the schema: a new w:jc goes before the first of them (Word opens it without repair).
+const AFTER_JC = new Set(['textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'rPr', 'sectPr', 'pPrChange']);
 function paraCss(p) {
   const list = p.numId && p.numId !== '0';
   const s = [`margin:${pt(p.before || 0)} ${pt(p.right || 0)} ${pt(p.after || 0)} ${pt(p.left || (list ? 720 : 0))}`];
-  if (p.jc) s.push(`text-align:${{ both: 'justify', distribute: 'justify', start: 'left', end: 'right' }[p.jc] || p.jc}`);
+  if (p.jc) s.push(`text-align:${{ both: 'justify', distribute: 'justify', thaiDistribute: 'justify', lowKashida: 'justify', mediumKashida: 'justify', highKashida: 'justify', start: 'left', end: 'right' }[p.jc] || p.jc}`);
+  // v2.21: Thai distributed spreads between letters in Word; a browser that knows text-justify does too, others at spaces
+  if (p.jc === 'thaiDistribute' || p.jc === 'distribute') s.push('text-justify:inter-character');
   // A list paragraph's marker hangs in the indent (::before); its text starts at the left indent.
   if (list) s.push(`--hang:${pt(p.hanging || 360)}`);
   else if (p.firstLine) s.push(`text-indent:${pt(p.firstLine)}`); else if (p.hanging) s.push(`text-indent:-${pt(p.hanging)}`);
@@ -615,6 +628,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
         <select id="de-size" title="${t('Size of the selected text (pt)', 'ขนาดของข้อความที่เลือก (pt)')}">${SIZES.map((n) => opt(n)).join('')}</select>
         <label class="de-swatch" title="${t('Colour of the selected text', 'สีของข้อความที่เลือก')}">A <input type="color" id="de-color" value="${D.color}"></label>${presets('de-color')}
       </div>
+      <div class="de-group de-jc" role="group" aria-label="${t('Alignment', 'การจัดแนว')}">${JC.map(([v, d, en, th]) => `<button type="button" data-jc="${v}" aria-pressed="false" title="${t(`${en} (the paragraph with the cursor, or every selected paragraph)`, `${th} (ย่อหน้าที่มีเคอร์เซอร์ หรือทุกย่อหน้าที่เลือก)`)}" aria-label="${t(en, th)}">${alignSvg(d)}</button>`).join('')}</div>
       <div class="de-group" role="group" aria-label="${t('Insert', 'แทรก')}">
         <button type="button" data-tool="edit" aria-pressed="true" title="${t('Click text to edit it; click a shape to pick it', 'แตะข้อความเพื่อแก้ไข แตะรูปร่างเพื่อเลือก')}">${t('Edit', 'แก้ไข')}</button>
         <button type="button" data-tool="box" aria-pressed="false" title="${t('Drag on the page to add a text box', 'ลากบนหน้าเพื่อเพิ่มกล่องข้อความ')}">${t('Text box', 'กล่องข้อความ')}</button>
@@ -859,7 +873,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     const s = getSelection(); if (!s.rangeCount) return;
     const r = s.getRangeAt(0); const start = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
     const p = start?.closest('.de-p'); if (!p || !page.contains(p)) return;
-    saved = r.cloneRange(); show(r.startContainer);
+    saved = r.cloneRange(); show(r.startContainer); showJc(p);
     const box = p.closest('.de-shape'); select(box ? shapes.find((x) => x.el === box) : null);
   };
   document.addEventListener('selectionchange', onSelection);
@@ -969,6 +983,45 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
     }
   }
+  // ---------- alignment (v2.21) ----------
+  // The paragraph's alignment shows on the buttons: its own w:jc, else its style's.
+  function showJc(div) {
+    const it = items[+div?.dataset.i]; const v = it ? st.para(it.p).p.jc || 'left' : '';
+    const on = { start: 'left', end: 'right', both: 'both', distribute: 'thaiDistribute' }[v] || v;
+    root.querySelectorAll('[data-jc]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.jc === on)));
+  }
+  // The paragraphs an alignment goes to: the one with the cursor, every paragraph the selection touches, or all of a
+  // picked text box's paragraphs.
+  function paraTargets(r) {
+    const out = [];
+    if (sel?.kind === 'box' && (!r || r.collapsed || !sel.el.contains(r.startContainer))) items.forEach((it, i) => { if (it.div.isConnected && sel.el.contains(it.div)) out.push(i); });
+    else if (r) items.forEach((it, i) => { const d = it.div; if (d.isConnected && (r.collapsed ? d.contains(r.startContainer) : r.intersectsNode(d))) out.push(i); });
+    return out;
+  }
+  function setJc(v) {
+    const r = saved?.startContainer.isConnected ? saved : null; const targets = paraTargets(r);
+    if (!targets.length) { note(t('Click in a paragraph (or select several) first, then choose the alignment', 'แตะในย่อหน้า (หรือเลือกหลายย่อหน้า) ก่อน แล้วเลือกการจัดแนว')); return; }
+    const at = (node, off) => { const i = items.findIndex((it) => it.div.contains(node)); return i < 0 ? null : [i, lenTo(items[i].div, node, off)]; };
+    const keep = r && [at(r.startContainer, r.startOffset), at(r.endContainer, r.endOffset)];
+    checkpoint(); // one Undo step for all the paragraphs
+    for (const i of targets) {
+      const it = items[i]; if (changed.has(i)) { commit(i); changed.delete(i); }
+      const doc = it.p.ownerDocument; let pPr = kid(it.p, 'pPr'); if (!pPr) { pPr = doc.createElementNS(W, 'w:pPr'); it.p.prepend(pPr); }
+      let jc = kid(pPr, 'jc');
+      if (!jc) { jc = doc.createElementNS(W, 'w:jc'); pPr.insertBefore(jc, [...pPr.children].find((c) => c.namespaceURI === W && AFTER_JC.has(c.localName)) || null); }
+      jc.setAttributeNS(W, 'w:val', v);
+      const fresh = renderPara(it.p, i); fresh.classList.add('de-changed'); // marked as edited, as typing marks it
+      it.div.replaceWith(fresh); items[i].text = textOf(fresh);
+    }
+    dirty = true; layout();
+    if (keep?.[0] && keep[1]) { // the same cursor or selection, for the next change
+      const range = document.createRange(); range.setStart(...pointAt(items[keep[0][0]].div, keep[0][1])); range.setEnd(...pointAt(items[keep[1][0]].div, keep[1][1]));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
+    }
+    showJc(items[targets[0]].div);
+  }
+  root.querySelector('.de-jc').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-jc]')) e.preventDefault(); }); // keep the cursor in the page
+  root.querySelector('.de-jc').addEventListener('click', (e) => { const b = e.target.closest('[data-jc]'); if (b) setJc(b.dataset.jc); });
   $('de-font').addEventListener('change', (e) => format(SET.font(e.target.value)));
   $('de-size').addEventListener('change', (e) => format(SET.size(+e.target.value)));
   $('de-color').addEventListener('change', (e) => format(SET.color(e.target.value)));

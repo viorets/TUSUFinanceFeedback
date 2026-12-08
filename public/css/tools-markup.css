@@ -141,6 +141,9 @@
 /* Edit text, clicked but not changed yet (v2.21): the page's own words show through; only the caret is drawn. */
 .mk-box.mk-untouched, .mk-box.mk-untouched * { color: transparent !important; background: transparent !important; text-decoration-color: transparent !important; }
 .mk[data-tool="edit"] .mk-page { cursor: text; }
+/* v2.21 Justify / Thai distributed: the box keeps its text but shows none; .mk-spread draws it spread (pdf-markup.js spreadView) */
+.mk-box.mk-spread-src, .mk-box.mk-spread-src * { color: transparent !important; background: transparent !important; text-decoration-color: transparent !important; }
+.mk-spread { position: absolute; pointer-events: none; padding: 0; margin: 0; }
 .mk-box.mk-over { outline: 2px dashed #d97706; outline-offset: 2px; }
 /* Edit text caution: a line in the tool bar while the tool is on (no pop-up). */
 .mk-caution { display: none; flex-basis: 100%; align-items: center; gap: 8px; margin: 4px 0 0; padding: 6px 10px; border-radius: 10px; background: rgba(217, 119, 6, .12); color: #92400e; font-size: 13px; line-height: 1.4; }

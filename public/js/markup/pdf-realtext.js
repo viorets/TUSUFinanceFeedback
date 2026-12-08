@@ -34,6 +34,36 @@ export const fontStack = (family) => {
 };
 export const canEmbed = (family) => !!FACES[family];
 
+// v2.21: Justify and Thai distributed. Runs -> lines [{ runs, soft }]. A line ends at '\n' (Enter) or at '\u2028',
+// where the screen wrapped it (wrapRunsIn in pdf-markup.js). Only wrapped (soft) lines are spread to the box width;
+// a paragraph's last line keeps its natural width, as in Word.
+export const SPREAD = (a) => a === 'justify' || a === 'thai';
+export function lineRuns(runs) {
+  const lines = [{ runs: [], soft: false }];
+  runs.forEach((r) => r.t.split(/(\n|\u2028)/).forEach((piece) => {
+    if (piece === '\n' || piece === '\u2028') { lines.at(-1).soft = piece === '\u2028'; lines.push({ runs: [], soft: false }); }
+    else if (piece) lines.at(-1).runs.push({ ...r, t: piece });
+  }));
+  return lines;
+}
+// A line's runs cut where the extra space goes. Justify: after each space, or at word breaks (Intl.Segmenter) when
+// the line has no space, as Thai often has none. Thai distributed: between letters; a Thai letter keeps its vowels and
+// tone marks, because a cut is only made between grapheme clusters. A piece has gap: true when space goes after it.
+export function spreadPieces(line, mode) {
+  const text = line.map((r) => r.t).join(''); const end = text.replace(/\s+$/, '').length; const cuts = new Set();
+  if (mode === 'thai') { let o = 0; for (const g of graphemes(text)) { o += g.length; cuts.add(o); } }
+  else if (text.slice(0, end).trim().includes(' ')) { for (let i = 0; i < end; i++) if (text[i] === ' ' && text[i + 1] !== ' ' && text.slice(0, i).trim()) cuts.add(i + 1); }
+  else if (typeof Intl !== 'undefined' && Intl.Segmenter) for (const { index } of new Intl.Segmenter('th', { granularity: 'word' }).segment(text)) cuts.add(index);
+  [...cuts].forEach((c) => { if (c <= 0 || c >= end) cuts.delete(c); });
+  const pieces = []; let off = 0;
+  for (const r of line) {
+    let s = 0;
+    for (let i = 1; i <= r.t.length; i++) if (cuts.has(off + i) || i === r.t.length) { pieces.push({ ...r, t: r.t.slice(s, i), gap: cuts.has(off + i) }); s = i; }
+    off += r.t.length;
+  }
+  return { pieces, gaps: cuts.size };
+}
+
 let fontkitP = null;
 export const loadFontkit = () => fontkitP ||= window.fontkit ? Promise.resolve(window.fontkit) : new Promise((res, rej) => {
   const s = document.createElement('script'); s.src = FONTKIT; s.crossOrigin = 'anonymous';
@@ -120,17 +150,21 @@ export async function textWriter(pdf, PDFLib) {
     const css = (r) => `${r.i ? 'italic ' : ''}${r.b ? 'bold ' : ''}${size}px ${stack}`;
     ctx.font = css({}); const mt = ctx.measureText('Hg');
     const asc = mt.fontBoundingBoxAscent ?? size * 0.8; const desc = mt.fontBoundingBoxDescent ?? size * 0.25;
-    const lines = [[]];
-    m.runs.forEach((r) => r.t.split('\n').forEach((piece, i) => { if (i) lines.push([]); if (piece) lines.at(-1).push({ ...r, t: piece }); }));
+    const all = lineRuns(m.runs);
     const color = hexRgb(m.color);
     const lineW = (line) => line.reduce((s, r) => { ctx.font = css(r); return s + ctx.measureText(r.t).width; }, 0);
-    const span = m.align === 'center' || m.align === 'right' ? Math.max(m.wrap || 0, ...lines.map(lineW)) : 0; // the box's width, or its longest line
-    for (const [i, line] of lines.entries()) {
+    const span = m.align === 'center' || m.align === 'right' ? Math.max(m.wrap || 0, ...all.map((l) => lineW(l.runs))) : 0; // the box's width, or its longest line
+    for (const [i, { runs: line0, soft }] of all.entries()) {
       const base = m.y + i * lh + (lh - asc - desc) / 2 + asc; // baseline, as CSS places it (and textPng)
-      let x = m.x;
+      let x = m.x; let line = line0; let gapW = 0;
       if (span) x += (span - lineW(line)) / (m.align === 'center' ? 2 : 1); // centred or right-aligned, as on screen
+      if (soft && m.wrap && SPREAD(m.align)) { // justify / Thai distributed: a wrapped line fills the box's width
+        const sp = spreadPieces(line, m.align); const extra = m.wrap - lineW(line);
+        // a line measured a little wider here than on screen (Chrome draws small text slightly narrower) is tightened
+        if (sp.gaps && extra > -m.wrap * 0.08) { line = sp.pieces; gapW = extra / sp.gaps; }
+      }
       for (const r of line) {
-        ctx.font = css(r); const w = ctx.measureText(r.t).width;
+        ctx.font = css(r); const w = ctx.measureText(r.t).width + (r.gap ? gapW : 0); // a highlight or underline runs on through the gap
         if (r.hl) { const [p, q] = [at(x, base - asc), at(x + w, base + desc)]; pg.drawRectangle({ x: p.x, y: q.y, width: q.x - p.x, height: p.y - q.y, color: rgbOf(PDFLib, hexRgb(r.hl)), opacity: r.ha ?? 0.45, blendMode: PDFLib.BlendMode?.Multiply }); }
         // split the run where its font lacks a letter (each Thai letter keeps its marks)
         let cx = x;

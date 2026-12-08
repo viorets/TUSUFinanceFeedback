@@ -32,6 +32,9 @@
 .de-group select { width: auto; min-height: 0; flex: none; box-shadow: none; }
 .oe-bar select { width: auto; min-height: 0; }
 .de-group button[aria-pressed="true"] { background: #006371; border-color: #006371; color: #fff; }
+/* v2.21 alignment buttons (icons): Left, Centre, Right, Justify, Thai distributed */
+.de-jc { gap: 2px; }
+.de-jc button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 28px; padding: 3px 5px; }
 .de-group button:disabled { opacity: .45; cursor: default; }
 .de-swatch { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; font-size: 13px; color: #333; cursor: pointer; }
 .de-swatch input[type="color"] { width: 30px; height: 24px; padding: 0 1px; border: 1px solid #c9d1d6; border-radius: 4px; background: #fff; cursor: pointer; }
