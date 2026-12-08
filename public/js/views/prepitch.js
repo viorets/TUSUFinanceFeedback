@@ -3,12 +3,14 @@
 // Drive when picked; Save writes the row and the server logs every changed field in PrePitch_Log.
 // Top of the tab: the organization's Budget proposal form (.xlsx) from the submission (v2.4), preview + download,
 // and under it a feedback box on that form (v2.7): a note + one file, saved with its own Save, logged like the cards.
+// Edit (v2.21, back on Pre-pitch): the submitted PDF / .docx / budget form opens in the site's editor; Save puts the
+// result into this card's feedback file of that kind (the answer becomes No) or the budget-form box, at once.
 // Carry on to Pitching (v2.21): a card's saved .docx / PDF (its feedback file, else the newest in Documents) and the
 // box's saved .xlsx are copied into the Pitching slot of the same kind (carryToPitching in Code.gs), to mark up there.
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, num2, dialog, errorBox, busy } from '../ui.js';
 import { save as send, upload, forget, call } from '../api.js';
-import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked } from '../project.js';
+import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked, editBtn } from '../project.js';
 import { ORGS } from '../masterdata.js';
 
 let st = null; // { el, d, can, form: { ref: working copy }, box: budget-form feedback working copy }
@@ -101,7 +103,7 @@ function budgetForm(d) {
   const src = d.org?.budgetForm || '';
   return `<section class="group budget-form"><div class="row"><span class="grow"><b>${tr('Budget proposal form (.xlsx)', 'แบบฟอร์มรายการงบประมาณ (.xlsx)')}</b>
     <small class="muted">${src ? tr('One per organization, from the submission', 'หนึ่งไฟล์ต่อองค์กร จากการส่งข้อมูล') : tr('No file submitted', 'ยังไม่มีไฟล์ที่ส่งเข้ามา')}</small></span>
-    ${dlBtn(src, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ'))}</div>
+    ${dlBtn(src, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ'))}${st.can ? editBtn(src, { org: orgRef(), slot: 'form', kind: 'xlsx', master: src }) : ''}</div>
     <div class="fb bform"><h4>${tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ')}</h4>
       <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-box="note" maxlength="5000" ${st.can ? '' : 'disabled'}>${esc(st.box.note)}</textarea></div>
       <div class="field"><label>${tr('Feedback file', 'ไฟล์ข้อเสนอแนะ')}</label><div data-slot="box">${boxSlot()}</div></div>
@@ -112,7 +114,8 @@ function budgetForm(d) {
 // The budget-form feedback file: .xlsx, .xls, .docx or PDF.
 function boxSlot() {
   const f = st.box.file;
-  return `<div class="upl">${fileChip(f, { unsaved: !!f && f.id !== st.d.orgPre?.file?.id })}${st.can ? `<label class="btn">${icon('upload', 16)}${f ? tr('Replace', 'เปลี่ยนไฟล์') : tr('Upload feedback file', 'อัปโหลดไฟล์ข้อเสนอแนะ')}
+  const edit = f && f.id === st.d.orgPre?.file?.id && st.can ? editBtn(f, { org: orgRef(), slot: 'form', plain: true, master: st.d.org?.budgetForm }) : '';
+  return `<div class="upl">${fileChip(f, { unsaved: !!f && f.id !== st.d.orgPre?.file?.id })}${edit}${st.can ? `<label class="btn">${icon('upload', 16)}${f ? tr('Replace', 'เปลี่ยนไฟล์') : tr('Upload feedback file', 'อัปโหลดไฟล์ข้อเสนอแนะ')}
     <input type="file" hidden accept=".xlsx,.xls,.docx,.pdf" data-up="box"></label>` : ''}${f && st.can ? `<button type="button" class="btn plain" data-box-clear>${tr('Remove', 'นำออก')}</button>` : ''}</div>${st.can ? capNote('.xlsx / .xls / .docx / PDF') : ''}`;
 }
 
@@ -178,7 +181,7 @@ function card(p) {
   const dis = st.can ? '' : 'disabled';
   const yn = (k) => `<div class="seg" role="radiogroup">${['Yes', 'No'].map((v) => `<label><input type="radio" name="${k}-${esc(p.ref)}" value="${v}" data-k="${k}Ok" ${f[`${k}Ok`] === v ? 'checked' : ''} ${dis}><span>${v === 'Yes' ? tr('Yes', 'ใช่') : tr('No', 'ไม่')}</span></label>`).join('')}</div>`;
   return `<section class="group pcard" data-ref="${esc(p.ref)}">
-    ${cardTop(p, [[tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอ'), p.budget]], `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}`)}
+    ${cardTop(p, [[tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอ'), p.budget]], `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${st.can ? editBtn(p.pdf, { org: orgRef(), slot: `pre:${p.ref}:pdf`, kind: 'pdf', master: p.pdf }) : ''}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}${st.can ? editBtn(p.docx, { org: orgRef(), slot: `pre:${p.ref}:docx`, kind: 'docx', master: p.docx }) : ''}`)}
     <div class="fb"><h4>${tr('Note', 'บันทึก')}</h4>
       <div class="field"><label>${tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ')}</label><input type="text" inputmode="decimal" data-k="approvedBudget" value="${esc(moneyBox(f.approvedBudget))}" placeholder="0.00" ${dis}></div>
       <div class="field"><label>${tr('Approved project .docx?', 'อนุมัติไฟล์โครงการ .docx?')}</label><div>${yn('docx')}<div data-slot="docx">${slot(p.ref, 'docx')}</div></div></div>
@@ -200,7 +203,9 @@ function slot(ref, k) {
   const file = f[`${k}File`];
   const isNew = !!file && file.id !== st.d.pre[ref]?.[`${k}File`]?.id;
   const label = k === 'docx' ? tr('Upload feedback .docx', 'อัปโหลดไฟล์ข้อเสนอแนะ .docx') : tr('Upload feedback PDF', 'อัปโหลดไฟล์ข้อเสนอแนะ PDF');
-  return `<div class="upl">${fileChip(file, { unsaved: isNew })}${st.can ? `<label class="btn">${icon('upload', 16)}${file ? tr('Replace', 'เปลี่ยนไฟล์') : esc(label)}
+  const proj = st.d.projects.find((x) => x.ref === ref) || {};
+  const edit = file && !isNew && st.can ? editBtn(file, { org: orgRef(), slot: `pre:${ref}:${k}`, kind: k, plain: true, master: k === 'pdf' ? proj.pdf : proj.docx }) : '';
+  return `<div class="upl">${fileChip(file, { unsaved: isNew })}${edit}${st.can ? `<label class="btn">${icon('upload', 16)}${file ? tr('Replace', 'เปลี่ยนไฟล์') : esc(label)}
     <input type="file" hidden accept="${k === 'docx' ? '.docx' : '.pdf'}" data-up="${k}"></label>` : ''}
     </div>${st.can ? capNote(k === 'docx' ? '.docx' : 'PDF') : ''}`;
 }

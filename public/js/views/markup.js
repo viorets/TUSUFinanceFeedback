@@ -44,9 +44,11 @@ let st = null; // { org, id, kind, slot, name, ed (PDF editor), office (Word/Exc
 export const isDirty = () => !!st && (!!st.unsent || !!st.ed?.isDirty() || !!st.office?.isDirty());
 export const unsaved = () => (isDirty() ? [{ ref: slotCode(), name: st.name, files: [] }] : []);
 const slotCode = () => String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1] || st.org;
-// Card slots (Pitching tab) are saved into their card by Save; Pre-pitch slots (links from before v2.13) are handed over.
-const inCard = () => /^(xl|noted:)/.test(st.slot);
-const orgHref = () => `#/org/${encodeURIComponent(st.org)}/${inCard() ? 'pitching' : 'prepitch'}`;
+// Every slot is saved into its card by Save: Pitching (v2.16) and, since v2.21, Pre-pitch (a card's .docx / PDF
+// feedback file, the budget-form feedback file).
+const inCard = () => /^(xl|noted:|pre:)|^form$/.test(st.slot);
+const isPitch = () => /^(xl|noted:)/.test(st.slot);
+const orgHref = () => `#/org/${encodeURIComponent(st.org)}/${isPitch() ? 'pitching' : 'prepitch'}`;
 
 // Where the slot's result is uploaded (as in the organization tabs).
 function target(slot, org) {
@@ -313,12 +315,14 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
 
 // The organization page this tab goes back to: its kept copy gets the saved card at once (no flash of the old one),
 // and the next read asks the server.
-function keepCard({ pitch, orgPitch }) {
+function keepCard({ pitch, orgPitch, pre, orgPre }) {
   forget('org'); forget('dashboard');
   const body = { ref: st.org }; const d = peek('org', body); if (!d) return;
-  const ref = String(st.slot).match(/^noted:([^:]+)/)?.[1];
+  const ref = String(st.slot).match(/^(?:noted|pre):([^:]+)/)?.[1];
   if (pitch && ref && d.pitch) d.pitch[ref] = pitch;
   if (orgPitch) d.orgPitch = orgPitch;
+  if (pre && ref && d.pre) d.pre[ref] = pre;
+  if (orgPre) d.orgPre = orgPre;
   remember('org', body, d);
 }
 const allBtn = () => (st.master ? `<button class="btn plain" data-a="all" title="${esc(tr('Open the submitted file again, with no marks or edits', 'เปิดไฟล์ที่ส่งมาใหม่อีกครั้ง โดยไม่มีเครื่องหมายหรือการแก้ไข'))}">${tr('Reset All', 'เริ่มใหม่ทั้งหมด')}</button>` : '');
@@ -587,7 +591,7 @@ async function toCard(f, prog) {
   const more = unlockedNow() ? { unlocked: unlockedNow() } : {}; // v2.19: logged by the server with the file
   if (!inCard()) { st.card = null; return upload(f, where, prog, more); }
   const out = await uploadToCard(f, where, st.slot, st.org, prog, more);
-  st.card = out.pitch || out.orgPitch ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
+  st.card = out.pitch || out.orgPitch || out.pre || out.orgPre ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
   keepCard(st.card);
   cardData(document.querySelector('.markup-page'), peek('org', { ref: st.org })); // the saved card at once
   return out.file;
@@ -825,7 +829,7 @@ addEventListener('pagehide', () => {
 
 // The saved file to the organization tab; if no tab took it, say so and offer to send it again.
 async function hand(el, file) {
-  const msg = { org: st.org, slot: st.slot, file, pitch: st.card?.pitch, orgPitch: st.card?.orgPitch };
+  const msg = { org: st.org, slot: st.slot, file, pitch: st.card?.pitch, orgPitch: st.card?.orgPitch, pre: st.card?.pre, orgPre: st.card?.orgPre };
   if (st.card) { // saved into its card already: an organization page open in another tab only shows it (no waiting)
     sendMarked(msg);
     toast(tr('Saved into the card', 'บันทึกลงในการ์ดแล้ว'));

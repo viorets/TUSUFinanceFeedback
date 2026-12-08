@@ -498,6 +498,19 @@ function savePitching_(req, user) {
 function saveMarked_(req, user) {
   const slot = String(req.slot || '');
   if (slot === 'xl') return saveOrgPitching_({ org: req.org, data: { excel: req.file } }, user);
+  // Pre-pitch (v2.21): the budget-form feedback file (its note kept), or a card's .docx / PDF feedback file. A
+  // feedback file sits under a No, so the answer becomes No; the card's other answers stay as saved.
+  if (slot === 'form') return saveOrgPrePitch_({ org: req.org, data: { note: orgPreOut_(orgPreRow_(org__(req.org).org)).note, file: req.file } }, user);
+  const pm = slot.match(/^pre:([^:]+):(pdf|docx)$/);
+  if (pm) {
+    const pp = project_(pm[1]);
+    if (pp.org !== String(req.org || '')) throw new Error('Bad slot');
+    const psh = tab_('PrePitch'); const pat = rowOf_(psh, pp.ref);
+    const w = preOut_((pat && rowAt_(psh, pat)) || demoRow_('PrePitch', pp.ref) || {});
+    const d = { approvedBudget: w.approvedBudget, docxOk: w.docxOk, docxFile: w.docxFile, pdfOk: w.pdfOk, pdfFile: w.pdfFile, note: w.note, docs: w.docs };
+    if (pm[2] === 'pdf') { d.pdfOk = 'No'; d.pdfFile = req.file; } else { d.docxOk = 'No'; d.docxFile = req.file; }
+    return savePrePitch_({ ref: pp.ref, data: d }, user);
+  }
   const m = slot.match(/^noted:([^:]+)(?::(pdf|docx))?$/);
   if (!m) throw new Error('Bad slot');
   const p = project_(m[1]);
