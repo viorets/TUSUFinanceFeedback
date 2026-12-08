@@ -9,6 +9,7 @@
 // The text is shown in pages with each page's header and footer (typing there keeps the file's format), and page
 // numbers can be added (Word fields). New text: Markup (the feedback colour, TYPED) or Edit (the format of the text
 // before it). Pages, headers and footers and page numbers come from TUSU Finance Team Tools' Word editor.
+import { fullScreen, iconBtn, ICON } from './view-tools.js';
 const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -616,10 +617,11 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       </div>
       <div class="de-group" role="group" aria-label="${t('Page', 'หน้า')}">
         <button type="button" id="de-hf" aria-pressed="false" title="${t('Type in the headers and footers', 'พิมพ์ในหัวกระดาษและท้ายกระดาษ')}">${t('Header & footer', 'หัว/ท้ายกระดาษ')}</button><button type="button" id="de-pn" title="${t('Page numbers: format, first number, start and stop page', 'เลขหน้า: รูปแบบ เลขแรก หน้าเริ่มและหน้าสุดท้าย')}">${t('Page numbers', 'เลขหน้า')}</button>
-      </div>
+      ${iconBtn('de-full', t('Full screen', 'เต็มจอ'), ICON.full)}</div>
       <span class="oe-note" id="de-note">${EDIT_NOTE}</span>
     </div><div class="oe-scroll de-doc"></div></div>`;
   const $ = (id) => root.querySelector(`#${id}`);
+  fullScreen(root.querySelector('.oe'), 'de', 'oe-full', t); // v2.21: the editor fills the window (Esc leaves)
   $('de-lwidth').value = String(SHAPE.width);
   // The colour and width new lines and arrows take (v2.16.2): the person's last choice. Picking a shape only shows that
   // shape's own line (a text box: black, No line) while it is picked; it never becomes the drawing default.

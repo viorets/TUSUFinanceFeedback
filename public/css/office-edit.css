@@ -103,3 +103,5 @@
 .de-pnprev { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(43, 171, 194, .12); font-size: 14px; }
 .de-pnnote { margin: 0; font-size: 12px; color: #6e6e73; }
 .de-cap { font-size: 12px; color: #6e6e73; margin-right: 2px; }
+/* Full screen (v2.21, js/view-tools.js fullScreen): the Word editor fills the window, toolbar on top. */
+.oe.oe-full { position: fixed; inset: 0; z-index: 10000; box-sizing: border-box; width: 100vw; height: 100vh; height: 100dvh; padding: 8px 12px 12px; background: var(--surface, #fff); }
