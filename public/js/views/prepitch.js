@@ -3,10 +3,12 @@
 // Drive when picked; Save writes the row and the server logs every changed field in PrePitch_Log.
 // Top of the tab: the organization's Budget proposal form (.xlsx) from the submission (v2.4), preview + download,
 // and under it a feedback box on that form (v2.7): a note + one file, saved with its own Save, logged like the cards.
+// Carry on to Pitching (v2.21): a card's saved .docx / PDF (its feedback file, else the newest in Documents) and the
+// box's saved .xlsx are copied into the Pitching slot of the same kind (carryToPitching in Code.gs), to mark up there.
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, num2, dialog, errorBox, busy } from '../ui.js';
-import { save as send, upload, forget } from '../api.js';
-import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice } from '../project.js';
+import { save as send, upload, forget, call } from '../api.js';
+import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked } from '../project.js';
 import { ORGS } from '../masterdata.js';
 
 let st = null; // { el, d, can, form: { ref: working copy }, box: budget-form feedback working copy }
@@ -103,7 +105,7 @@ function budgetForm(d) {
     <div class="fb bform"><h4>${tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ')}</h4>
       <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-box="note" maxlength="5000" ${st.can ? '' : 'disabled'}>${esc(st.box.note)}</textarea></div>
       <div class="field"><label>${tr('Feedback file', 'ไฟล์ข้อเสนอแนะ')}</label><div data-slot="box">${boxSlot()}</div></div>
-      <div class="actions"><span class="muted small" data-box-saved>${savedLine(d.orgPre)}</span>${st.can ? `<button class="btn primary" data-save-box>${tr('Save', 'บันทึก')}</button>` : ''}</div>
+      <div class="actions"><span class="muted small" data-box-saved>${savedLine(d.orgPre)}</span><span data-carry-box>${carryBtns(null)}</span>${st.can ? `<button class="btn primary" data-save-box>${tr('Save', 'บันทึก')}</button>` : ''}</div>
     </div></section>`;
 }
 
@@ -129,11 +131,46 @@ async function saveBox() {
   const line = $('[data-box-saved]', st.el);
   if (line) line.innerHTML = savedLine(out.orgPre);
   const bs = $('[data-slot="box"]', st.el); if (bs) bs.innerHTML = boxSlot();
+  const cb = $('[data-carry-box]', st.el); if (cb) cb.innerHTML = carryBtns(null);
   marks();
   st.ctx.persist?.();
   return out;
 }
 const orgRef = () => (st.d.projects[0]?.ref || '').replace(/-P\d+$/, '');
+
+// ---------- Carry on to Pitching (v2.21) ----------
+// The saved file a button carries (the server picks it the same way): ref = a project card, null = the budget-form box.
+const KIND = { docx: /\.docx?$/i, pdf: /\.pdf$/i, xlsx: /\.xlsx?$/i };
+function carrySrc(ref, kind) {
+  if (!ref) { const f = st.d.orgPre?.file; return kind === 'xlsx' && f && KIND.xlsx.test(f.name) ? f : null; }
+  const s = st.d.pre[ref]; if (!s || s.pending) return null;
+  const own = kind === 'pdf' ? s.pdfFile : s.docxFile;
+  return own && KIND[kind].test(own.name) ? own : (s.docs || []).filter((f) => KIND[kind].test(f.name)).pop() || null;
+}
+// The file the Pitching slot holds now (it would be replaced).
+const pitchFile = (ref, kind) => (ref ? (st.d.pitch?.[ref]?.noted || []).filter((f) => KIND[kind].test(f.name)).pop() || null : st.d.orgPitch?.file || null);
+const KIND_LABEL = { docx: '.docx', pdf: 'PDF', xlsx: '.xlsx' };
+function carryBtns(ref) {
+  if (!st.can || !phaseOn(st.d, 'pitching')) return '';
+  return (ref ? ['docx', 'pdf'] : ['xlsx']).filter((k) => carrySrc(ref, k)).map((k) => `<button type="button" class="btn plain" data-carry-kind="${k}" title="${esc(tr('Copy {file} into Pitching, where it can be marked up further. This file stays as it is.', 'คัดลอก {file} ไปยังขั้นตอนการนำเสนอ เพื่อแก้ไขต่อที่นั่น ไฟล์นี้ยังอยู่เหมือนเดิม', { file: carrySrc(ref, k).name }))}">${icon('upload', 16)}${tr('Carry {kind} to Pitching', 'ส่ง {kind} ต่อไปขั้นนำเสนอ', { kind: KIND_LABEL[k] })}</button>`).join('');
+}
+async function carry(kind, ref) {
+  const src = carrySrc(ref, kind); if (!src) return;
+  const cur = pitchFile(ref, kind);
+  if (cur) {
+    const ok = await dialog(tr('Replace the Pitching file?', 'แทนที่ไฟล์ในขั้นนำเสนอ?'),
+      `<p>${esc(tr('Pitching already has {old}. Replace it with {file}? The old file stays in Drive.', 'ขั้นนำเสนอมีไฟล์ {old} อยู่แล้ว แทนที่ด้วย {file} หรือไม่ ไฟล์เดิมยังอยู่ใน Drive', { old: cur.name, file: src.name }))}</p>`,
+      [{ label: tr('Cancel', 'ยกเลิก'), v: false }, { label: tr('Replace', 'แทนที่'), cls: 'primary', v: true }], { none: false });
+    if (!ok) return;
+  }
+  const out = await busy(tr('Carrying {file} to Pitching…', 'กำลังส่ง {file} ไปขั้นนำเสนอ…', { file: src.name }),
+    () => call('carryToPitching', ref ? { kind, ref } : { kind, org: orgRef() }));
+  if (out.pitch && ref) { st.d.pitch = st.d.pitch || {}; st.d.pitch[ref] = out.pitch; }
+  if (out.orgPitch) st.d.orgPitch = out.orgPitch;
+  forget('dashboard'); st.ctx.persist?.();
+  sendMarked({ org: orgRef(), slot: out.slot, file: out.file, pitch: out.pitch, orgPitch: out.orgPitch }); // an open Pitching tab elsewhere
+  toast(tr('Carried to Pitching — open the Pitching tab to edit it', 'ส่งต่อไปขั้นนำเสนอแล้ว — เปิดแท็บการนำเสนอเพื่อแก้ไข'));
+}
 
 function card(p) {
   const f = st.form[p.ref];
@@ -148,7 +185,7 @@ function card(p) {
       <div class="field"><label>${tr('Approved project PDF?', 'อนุมัติไฟล์โครงการ PDF?')}</label><div>${yn('pdf')}<div data-slot="pdf">${slot(p.ref, 'pdf')}</div></div></div>
       <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-k="note" maxlength="5000" ${dis}>${esc(f.note)}</textarea></div>
       <div class="field"><label>${tr('Documents', 'เอกสาร')}</label><div data-docs>${docs(p.ref)}</div></div>
-      ${st.can ? `<div class="actions"><span class="muted small" data-saved>${savedLine(saved)}</span><button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button></div>`
+      ${st.can ? `<div class="actions"><span class="muted small" data-saved>${savedLine(saved)}</span><span data-carry>${carryBtns(p.ref)}</span><button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button></div>`
     : `<div class="actions"><span class="muted small">${savedLine(saved)}</span></div>`}
     </div></section>`;
 }
@@ -258,6 +295,7 @@ async function save(ref) {
     $('[data-saved]', sec).innerHTML = savedLine(out.pre);
     ['docx', 'pdf'].forEach((k) => { const x = $(`[data-slot="${k}"]`, sec); if (x) x.innerHTML = slot(ref, k); });
     const dx = $('[data-docs]', sec); if (dx) dx.innerHTML = docs(ref);
+    const cx = $('[data-carry]', sec); if (cx) cx.innerHTML = carryBtns(ref);
   }
   marks();
   forget('boot'); // list counts
@@ -283,6 +321,8 @@ function savedWindow(ref) {
 }
 
 async function onClick(e) {
+  const cy = e.target.closest('[data-carry-kind]');
+  if (cy) { cy.disabled = true; try { await carry(cy.dataset.carryKind, cy.closest('.pcard')?.dataset.ref || null); } catch (err) { await errorBox(err.message); } cy.disabled = false; return; }
   if (e.target.closest('[data-box-clear]')) { st.box.file = null; $('[data-slot="box"]', st.el).innerHTML = boxSlot(); return; }
   const bb = e.target.closest('[data-save-box]');
   if (bb) {

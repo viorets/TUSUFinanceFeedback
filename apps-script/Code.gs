@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.20';
+const CODE_VERSION = 'v2.21';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -145,7 +145,7 @@ const ACTIONS = {
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
   saveOrgPitching: saveOrgPitching_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
-  presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_,
+  presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
 };
 
 function doPost(e) {
@@ -509,6 +509,40 @@ function saveMarked_(req, user) {
   if (!k) throw new Error('Noted documents must be Word or PDF files');
   const noted = was.noted.filter(function (f) { return notedKind_(f.name) !== k; }).concat([req.file]);
   return savePitching_({ ref: p.ref, data: { summary: was.summary, finalBudget: was.finalBudget, noted: noted } }, user);
+}
+
+// Carry on to Pitching (v2.21): a saved Pre-pitch file is copied into the Pitching slot of the same kind, where it can
+// be marked up further. kind 'docx' / 'pdf' (project card): the project's Docx / PDF feedback file, else the newest
+// file of that kind in its Documents; kind 'xlsx' (org): the budget-form feedback file when it is .xlsx / .xls, into
+// the organization's Correct Excel file. The source comes from the Sheet, never from the page, and is not changed: the
+// copy is a new Drive file (a PDF's marks are kept per file id, so the two phases don't share them). Replaces the
+// slot's file (the page asks first); the old one stays in Drive. Same checks as an upload into Pitching.
+function carryToPitching_(req, user) {
+  need_(user, 'Staff');
+  const kind = { docx: 'word', pdf: 'pdf', xlsx: 'excel' }[req.kind];
+  if (!kind) throw new Error('Bad file kind');
+  const p = kind === 'excel' ? org__(req.org) : project_(req.ref);
+  open_(p.org);
+  phaseOn_('pitching');
+  let src = null;
+  if (kind === 'excel') {
+    const f = orgPreOut_(orgPreRow_(p.org)).file;
+    if (f && /\.xlsx?$/i.test(f.name)) src = f;
+  } else {
+    const sh = tab_('PrePitch'); const at = rowOf_(sh, p.ref);
+    const pre = preOut_((at && rowAt_(sh, at)) || {});
+    const own = kind === 'pdf' ? pre.pdfFile : pre.docxFile;
+    src = own && notedKind_(own.name) === kind ? own : pre.docs.filter(function (f) { return notedKind_(f.name) === kind; }).pop() || null;
+  }
+  if (!src) throw new Error('No saved Pre-pitch file of this kind to carry on');
+  const checked = file_(src, p.org, kind === 'excel' ? null : kind);
+  const it = DriveApp.getFileById(checked.id);
+  if (it.getSize() > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be carried on. Upload it in Pitching instead.');
+  const folder = child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), p.org);
+  const copy = it.makeCopy((p.ref || p.org) + ' ' + (kind === 'excel' ? 'excel' : 'noted') + ' — ' + checked.name, folder);
+  const file = { id: copy.getId(), name: checked.name };
+  const slot = kind === 'excel' ? 'xl' : 'noted:' + p.ref + ':' + (kind === 'pdf' ? 'pdf' : 'docx');
+  return Object.assign({ file: file, slot: slot }, saveMarked_({ org: p.org, slot: slot, file: file }, user));
 }
 
 // "Mark as finished" on a Pitching card (v2.16): the staff confirm the project is finished; finished = false undoes it.
@@ -2142,7 +2176,8 @@ function markupOpen_(req, user) {
   if (req.bytes) {
     if (size > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be edited here. Open it in Drive instead.');
     out.data = Utilities.base64Encode(m.file.getBlob().getBytes());
-    if (m.kind === 'pdf') { out.draft = draftOf_(child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), org), req.id).draft; out.defaults = markupDefaults_(); }
+    if (m.kind === 'pdf') out.draft = draftOf_(child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), org), req.id).draft;
+    if (m.kind === 'pdf' || m.kind === 'docx') out.defaults = markupDefaults_(); // v2.21: Word gets the admin's text defaults too
   }
   return out;
 }

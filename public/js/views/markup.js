@@ -16,7 +16,7 @@
 // Who is editing (v2.13): one person at a time edits a .docx / .xlsx here (presence in Code.gs). Anyone else who
 // opens it waits while the editor is asked to share: Yes saves the editor's work to the site and moves everyone to
 // one Google copy made from that saved file; No, or no answer within a minute, leaves them read-only.
-// v2.19: PDF and Excel editors copied from TUSU Finance Team Tools. PDF: no Edit text; Sign, Table, Add page and form
+// v2.19: PDF and Excel editors copied from TUSU Finance Team Tools. PDF: Edit text without OCR (v2.21); Sign, Table, Add page and form
 // filling off (extras); Check numbers (markup/pdf-check.js). Excel: ribbon editor with Formulas > Check (English
 // labels); Home > Unlock cells unlocks locked cells for this session, the save re-locks them and sends the list
 // (unlocked, logged by logUnlocked_ in Code.gs). The Card data side bar can be dragged (dragSide) and takes turns with
@@ -219,10 +219,12 @@ async function loadCardData(el) {
   try { cardData(el, await cached('org', body)); } catch { /* the device copy stays */ }
 }
 
-// "?" on the PDF bar (v2.18.1): tips for this site's PDF editor (Edit text and OCR are off here).
+// "?" on the PDF bar (v2.18.1): tips for this site's PDF editor (v2.21: Edit text is on; OCR is off here).
 const pdfTips = () => `<ul>
   <li>${tr('Tools: <b>Text box</b>, <b>Highlight</b>, <b>Draw</b>, <b>Line</b>, <b>Arrow</b>, <b>Rectangle</b>. Hold <kbd>Shift</kbd> for straight lines and squares.', 'เครื่องมือ: <b>กล่องข้อความ</b> <b>ไฮไลต์</b> <b>วาด</b> <b>เส้น</b> <b>ลูกศร</b> <b>สี่เหลี่ยม</b> กด <kbd>Shift</kbd> ค้างไว้เพื่อให้ได้เส้นตรงและสี่เหลี่ยมจัตุรัส')}</li>
   <li>${tr('<b>Select</b> a mark to move it, change its width or colour, or delete it. Drag the corner handle to resize it. Right-click (or long-press on iPad) a mark to <b>Copy</b> or <b>Duplicate</b> it.', '<b>เลือก</b> เครื่องหมายเพื่อย้าย เปลี่ยนความหนาหรือสี หรือลบ ลากมุมเพื่อปรับขนาด คลิกขวา (หรือกดค้างบน iPad) เพื่อ<b>คัดลอก</b>หรือ<b>ทำซ้ำ</b>')}</li>
+  <li>${tr('<b>Edit text</b>: click a paragraph of the PDF to retype it. <b>Markup</b> (the default) types new words in the feedback colour; <b>Edit</b> keeps the paragraph’s own colour. The text below does not move. Scanned pages have no text to edit.', '<b>แก้ข้อความ</b>: คลิกย่อหน้าใน PDF เพื่อพิมพ์แก้ <b>มาร์กอัป</b> (ค่าเริ่มต้น) พิมพ์คำใหม่เป็นสีความเห็น <b>แก้ไข</b> ใช้สีเดิมของย่อหน้า ข้อความด้านล่างจะไม่เลื่อนตาม หน้าสแกนแก้ข้อความไม่ได้')}</li>
+  <li>${tr('<b>Apply default style</b> gives the picked text box or edited paragraph the default font and colour set in the admin console. You can change them afterwards.', '<b>ใช้รูปแบบมาตรฐาน</b> เปลี่ยนกล่องข้อความหรือย่อหน้าที่แก้ที่เลือกเป็นแบบอักษรและสีมาตรฐานที่ตั้งไว้ในหน้าผู้ดูแล เปลี่ยนภายหลังได้')}</li>
   <li>${tr('Text boxes: bullets, numbering and left / centre / right alignment are on the bar. Recent colours sit beside the colour box.', 'กล่องข้อความ: สัญลักษณ์หัวข้อย่อย ลำดับเลข และชิดซ้าย / กึ่งกลาง / ชิดขวา อยู่บนแถบเครื่องมือ สีที่ใช้ล่าสุดอยู่ข้างช่องสี')}</li>
   <li>${tr('Go to a page: type its number in the page box, or use ‹ ›. <b>Check numbers</b> re-adds table totals and compares amounts in Thai words with their figures.', 'ไปยังหน้า: พิมพ์เลขหน้าในช่องหน้า หรือกด ‹ › ปุ่ม<b>ตรวจตัวเลข</b> บวกยอดรวมในตารางใหม่ และเทียบจำนวนเงินตัวหนังสือกับตัวเลข')}</li>
   <li>${tr('In a text box: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> strikethrough; <code>--&gt;</code> gives → and <code>==&gt;</code> gives ➜.', 'ในกล่องข้อความ: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> และ <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> ขีดฆ่า พิมพ์ <code>--&gt;</code> ได้ → และ <code>==&gt;</code> ได้ ➜')}</li>
@@ -289,7 +291,7 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
   st.ed = await openPdfEditor($('[data-root]', el), {
     bytes: await bytesOf(out.data), name: st.name, draft: blank ? null : restore && usable ? local.marks : out.draft?.marks || null, t: tr,
     onDraft: (marks) => { st.unsent = true; writeLocal({ marks, base: st.draft?.at || '', at: new Date().toISOString() }); }, defaults: out.defaults,
-    // the PDF editor from TUSU Finance Team Tools (v2.19 copy, Edit text removed): Sign, Table, Add page and form
+    // the PDF editor from TUSU Finance Team Tools (v2.19 copy; v2.21: Edit text back, no OCR): Sign, Table, Add page and form
     // filling off here, so drafts hold only the marks this site's server already takes; this site's 12 MB and four fonts
     extras: { stamp: false, table: false, addPage: false, forms: false }, maxBytes: 12 * 1024 * 1024, fonts: MARKUP_FONTS, onStatus: (m) => status(el, esc(m)),
   });
@@ -382,12 +384,13 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
   const root = $('[data-root]', el);
   root.classList.add('mk-office'); root.innerHTML = '';
   const open = st.kind === 'xlsx' ? mod.openXlsxEditor : mod.openDocxEditor;
+  const opts = st.kind === 'xlsx' ? { t: tr } : { t: tr, defaults: out.defaults }; // v2.21: the admin's text defaults reach Word
   try {
-    st.office = await open(root, st.local ? st.local.bytes.slice(0) : await bytesOf(out.data), { t: tr });
+    st.office = await open(root, st.local ? st.local.bytes.slice(0) : await bytesOf(out.data), opts);
   } catch (err) {
     if (!st.local) throw err;
     st.local = null; // a draft this editor can't read: start again from the file
-    st.office = await open(root, await bytesOf(out.data), { t: tr });
+    st.office = await open(root, await bytesOf(out.data), opts);
   }
   if (claim.state === 'mine') startBeat(el);
   if (st.kind === 'xlsx') excelBar(el);

@@ -20,8 +20,8 @@
 .de-img img { max-width: 100%; height: auto; }
 .de-tbl { border-collapse: collapse; margin: 2px 0; }
 .de-tbl td { padding: 0 7px; vertical-align: top; }
-.de-tbl.de-borders td { border: 1px solid #000; }
-.de-tbl td.de-vcont { border-top-color: transparent; }
+/* v2.21: each cell's lines come from the file (docx-edit.js drawBorders sets --bt --bb --bl --br) */
+.de-tbl td { border-top: var(--bt, none); border-bottom: var(--bb, none); border-left: var(--bl, none); border-right: var(--br, none); }
 
 /* Word toolbar: text font, size and colour; tools for text boxes, lines and arrows. */
 .de-bar { gap: 8px 12px; }
@@ -84,9 +84,11 @@
 .de-hfedit > .de-p, .de-hfedit > .de-tbl { opacity: .45; }
 .de-fld { white-space: pre; }
 .de-paged > .de-tbl { border-collapse: separate; border-spacing: 0; }
-.de-paged > .de-tbl.de-borders td { border-width: 0 1px 1px 0; }
-.de-paged > .de-tbl.de-borders tr:first-child > td, .de-paged > .de-tbl.de-borders tr.de-pgtop > td { border-top-width: 1px; }
-.de-paged > .de-tbl.de-borders td:first-child { border-left-width: 1px; }
+/* paged: rows move between pages, so a shared line is drawn once (right and bottom); the first cell draws its left,
+   the first row and a row that starts a page draw their top */
+.de-paged > .de-tbl > tbody > tr > td { border-top: none; border-left: none; }
+.de-paged > .de-tbl > tbody > tr:first-child > td, .de-paged > .de-tbl > tbody > tr.de-pgtop > td { border-top: var(--bt, none); }
+.de-paged > .de-tbl > tbody > tr > td:first-child { border-left: var(--bl, none); }
 .oe { position: relative; }
 .de-pop { position: absolute; z-index: 30; width: 320px; max-width: calc(100% - 16px); padding: 12px; border-radius: 14px; background: #fff; color: #1d1d1f; box-shadow: 0 12px 32px rgba(0, 45, 55, .18); border: 1px solid #dde5ea; }
 .de-pop[hidden] { display: none; }

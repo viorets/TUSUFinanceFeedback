@@ -8,13 +8,17 @@
 // Tools sit in one bar on top of the pages (also in full screen).
 // Zoom: Ctrl/⌘ + mouse wheel, trackpad or finger pinch, or the − / + buttons. Pages are drawn only while near the
 // visible area, so long files and high zoom stay inside iPad Safari's canvas memory limit.
-// Feedback copy (v2.19, from TUSUFinanceteamTools origin/main): Edit text removed (no 'edit' tool, no OCR, no
-// pdf-redact.js / pdf-ocr.js). Repeat that removal when copying a newer FTT version. extras turns off Sign, Table,
-// Add page and form filling (Feedback passes all false).
+// Feedback copy (v2.19, from TUSUFinanceteamTools origin/main). v2.21: Edit text is back (from FTT origin/main ce4c267:
+// the 'edit' tool, editAt, sampleColours, covers, pdf-redact.js removing the old words) without OCR (no pdf-ocr.js:
+// a scanned page has no text to edit here) and without Redact. Its Markup mode (the default here) types in the text
+// colour, which starts at the admin console's default. Apply default style (v2.21, this site only) gives the picked
+// text box or edited paragraph the admin's font and text colour. extras turns off Sign, Table, Add page and form
+// filling (Feedback passes all false).
 import { normHex, pairHex } from './hex-color.js';
 import { clipboardImage, dropStamp, keepStamp, pasteFailed, recentStamps, stampImage } from './signatures.js';
 import { addFontFile, fontFile, fontStack, loadFontkit, loadUserFonts, siteFont, textWriter } from './pdf-realtext.js';
 import { currentTheme } from './themes.js';
+import { pageParagraphs } from './pdf-text.js';
 import { STYLES as TABLE_STYLES, looks } from './word-table.js';
 import { ICON, clampZoom, floatBar, fullScreen, iconBtn, pageNav, pinchZoom, viewBar, zoomAround } from './view-tools.js';
 
@@ -46,7 +50,7 @@ const PLAIN = (() => { const d = document.createElement('div'); d.contentEditabl
 const RESET_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/></svg>';
 const ARROWS = { '-->': '→', '==>': '➜', '—>': '→' };
 const TOOLS = [
-  ['select', 'Select', 'เลือก'], ['text', 'Text box', 'กล่องข้อความ'], ['highlight', 'Highlight', 'ไฮไลต์'],
+  ['select', 'Select', 'เลือก'], ['edit', 'Edit text', 'แก้ข้อความ'], ['text', 'Text box', 'กล่องข้อความ'], ['highlight', 'Highlight', 'ไฮไลต์'],
   ['pen', 'Draw', 'วาด'], ['line', 'Line', 'เส้น'], ['arrow', 'Arrow', 'ลูกศร'], ['rect', 'Rectangle', 'สี่เหลี่ยม'], ['table', 'Table', 'ตาราง'],
   ['stamp', 'Sign', 'เซ็น', 'Stamp and sign', 'ตราและลายเซ็น'], // short face, so the row fits on one line on an iPad held sideways
 ];
@@ -216,11 +220,12 @@ const exec = (cmd, v = null) => { try { return document.execCommand(cmd, false, 
 // t(en, th) translates labels. Resolves an editor handle { marks(), isDirty(), exportPdf() }.
 // defaults (admin console, v2.13): { size, textColor, shapeColor, font } of new text boxes and shapes; TEXT where not given.
 // extras { stamp, table, addPage, forms }: false turns that part off (Feedback, v2.19). All on when not given.
+// editText (v2.21): the Edit text tool (no OCR in this copy). On unless false; off for pictures.
 // doc and kind (Phase I): a ready document instead of bytes. kind 'image' is a picture from js/image-page.js imageDoc():
 // no added pages, Highlight is a box dragged on the picture, and exportImage() draws the marks
 // onto the picture's own pixels.
-export async function openPdfEditor(root, { bytes = null, doc: given = null, kind = 'pdf', name, draft = null, t = (en) => en, onDraft = () => {}, onStatus = () => {}, defaults = {}, maxBytes = MAX_BYTES, fonts = FONTS, extras = {} }) {
-  const isImg = kind === 'image';
+export async function openPdfEditor(root, { bytes = null, doc: given = null, kind = 'pdf', name, draft = null, t = (en) => en, onDraft = () => {}, onStatus = () => {}, defaults = {}, maxBytes = MAX_BYTES, fonts = FONTS, extras = {}, editText = true }) {
+  const isImg = kind === 'image'; if (isImg) editText = false;
   const ex = { stamp: true, table: true, addPage: true, forms: true, ...extras };
   const textSize = defaults.size || TEXT.size;
   // fonts: the font menu (Feedback shows four); fonts added from this computer before come after them
@@ -230,13 +235,14 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   const limit = Math.round(maxBytes / 1048576);
   if (bytes && bytes.byteLength > maxBytes) throw new Error(t(`This file is over ${limit} MB, so it cannot be marked. Open it in Drive instead.`, `ไฟล์ใหญ่เกิน ${limit} MB จึงทำเครื่องหมายไม่ได้ กรุณาเปิดใน Drive`));
   root.innerHTML = `<div class="mk" data-tool="select"><div class="mk-bar" role="toolbar" aria-label="${isImg ? t('Image tools', 'เครื่องมือรูปภาพ') : t('PDF tools', 'เครื่องมือ PDF')}">
-      <div class="mk-tools">${TOOLS.filter(([k]) => (k !== 'stamp' || ex.stamp) && (k !== 'table' || ex.table)).map(([k, en, th, ten, tth]) => `<button type="button" data-tool="${k}" aria-pressed="false"${ten ? ` title="${t(ten, tth)}" aria-label="${t(ten, tth)}"` : ''}>${t(en, th)}</button>`).join('')}</div>
+      <div class="mk-tools">${TOOLS.filter(([k]) => (k !== 'stamp' || ex.stamp) && (k !== 'table' || ex.table) && (k !== 'edit' || editText)).map(([k, en, th, ten, tth]) => `<button type="button" data-tool="${k}" aria-pressed="false"${ten ? ` title="${t(ten, tth)}" aria-label="${t(ten, tth)}"` : ''}>${t(en, th)}</button>`).join('')}</div>
       <div class="mk-g mk-g-text">
         <div class="mk-fmt" role="group" aria-label="${t('Text format', 'รูปแบบตัวอักษร')}">${FMT.map(([cmd, , face, en, th]) => `<button type="button" data-fmt="${cmd}" aria-pressed="false" title="${t(en, th)}" aria-label="${t(en, th)}">${face}</button>`).join('')}</div>
         <div class="mk-fmt mk-list" role="group" aria-label="${t('Lists', 'รายการ')}">${LISTS.map(([v, face, en, th]) => `<button type="button" data-list="${v}" title="${t(en, th)}" aria-label="${t(en, th)}">${face}</button>`).join('')}</div>
         <div class="mk-fmt mk-align" role="group" aria-label="${t('Alignment', 'การจัดแนว')}">${ALIGN.map(([v, face, en, th]) => `<button type="button" data-align="${v}" aria-pressed="false" title="${t(en, th)}" aria-label="${t(en, th)}">${face}</button>`).join('')}</div>
         <label class="mk-ctl">${t('Font', 'แบบอักษร')} <select id="mk-f">${fontOptions(font0)}</select></label><button type="button" class="mk-addf" id="mk-addf" title="${t('Add a font from this computer (.ttf, .otf, .ttc)', 'เพิ่มแบบอักษรจากเครื่องนี้ (.ttf, .otf, .ttc)')}" aria-label="${t('Add a font from this computer', 'เพิ่มแบบอักษรจากเครื่องนี้')}">＋</button><input type="file" id="mk-ffile" accept=".ttf,.otf,.ttc,font/ttf,font/otf,font/collection" multiple hidden>
         <label class="mk-ctl">${t('Text size', 'ขนาดตัวอักษร')} <span><input type="number" id="mk-s" min="6" max="72" step="1" value="${textSize}"> pt</span></label>
+        ${defaults.textColor || defaults.font ? `<button type="button" id="mk-apply" class="mk-apply" title="${t(`Give the picked text box or edited paragraph the default style: ${font0}, ${defaults.textColor || TEXT.color}. You can change it afterwards.`, `ใช้รูปแบบมาตรฐานกับกล่องข้อความหรือย่อหน้าที่แก้: ${font0} สี ${defaults.textColor || TEXT.color} เปลี่ยนภายหลังได้`)}">${t('Apply default style', 'ใช้รูปแบบมาตรฐาน')}</button>` : ''}
       </div>
       <div class="mk-g mk-g-shape"><label class="mk-ctl">${t('Width', 'ความหนา')} <span><input type="range" id="mk-w" min="1" max="12" step="0.5" value="2"><output id="mk-wv">2</output></span></label></div>
       <div class="mk-g mk-g-color"><label class="mk-ctl">${t('Colour', 'สี')} <span><input type="color" id="mk-c" value="${defaults.shapeColor || TEXT.color}"></span></label><span class="mk-recent" role="group" aria-label="${t('Recent colours', 'สีที่ใช้ล่าสุด')}"></span></div>
@@ -262,6 +268,8 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
       </div>
       <span class="mk-grow"></span>
       ${viewBar('mk', t, { open: true, help: true, pages: !isImg })}${isImg || !ex.addPage ? '' : iconBtn('mk-addpage', t('Add a blank page after this one (the same size)', 'เพิ่มหน้าว่างต่อจากหน้านี้ (ขนาดเดียวกัน)'), ADD_PAGE_ICON)}${iconBtn('mk-reset', t('Reset edits: remove every mark (Undo brings them back)', 'ล้างการแก้ไข: ลบเครื่องหมายทั้งหมด (เลิกทำเพื่อนำกลับมา)'), RESET_ICON)}
+      <span class="mk-emode" role="group" aria-label="${t('New text in Edit text', 'ข้อความใหม่ในการแก้ข้อความ')}"><button type="button" data-emode="edit" title="${t('New text takes the format of the paragraph', 'ข้อความใหม่ใช้รูปแบบเดิมของย่อหน้า')}">${t('Edit', 'แก้ไข')}</button><button type="button" data-emode="markup" title="${t('New text takes your text colour, so the changes stand out', 'ข้อความใหม่ใช้สีข้อความของคุณ ให้เห็นการแก้ไขชัด')}">${t('Markup', 'มาร์กอัป')}</button></span>
+      <p class="mk-caution" role="note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>${t('Edit text: the text below an edit does not move. A longer edit can overlap it (amber outline); a shorter one leaves a gap.', 'แก้ข้อความ: ข้อความด้านล่างจะไม่เลื่อนตาม ถ้าแก้ให้ยาวขึ้นอาจทับข้อความด้านล่าง (กรอบสีส้ม) ถ้าสั้นลงจะเหลือช่องว่าง')}</span></p>
     </div><div class="mk-pages" id="mk-pages"><p class="mk-wait">${t('Loading…', 'กำลังโหลด…')}</p></div></div>`;
   let [pdfjs, PDFLib] = isImg ? [null, null] : await loadLibs(); // a picture needs pdf-lib only for its PDF download
   await loadFonts([font0, ...(draft || []).filter((m) => m.type === 'text').map(fontOf)]);
@@ -280,6 +288,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     tool: 'select', width: 2, textColor: defaults.textColor || TEXT.color, shapeColor: defaults.shapeColor || TEXT.color,
     hlColor: HIGHLIGHT, hlOpacity: HL_OPACITY, font: font0, size: textSize, zoom: 1, stamp: null,
     marks: draft ? structuredClone(draft) : [], undo: [], redo: [], sel: null, dirty: false,
+    markup: (() => { try { return localStorage.getItem('fb-mk-edit-markup') !== '0'; } catch { return true; } })(), // Edit text: Markup (default here) or Edit
   };
   const pages = []; // { el, canvas, hls, svg, boxes, text, page, base, fit, scale, w, h, gen, done, near, task }
   const avail = () => Math.max(280, pagesEl.clientWidth - 32);
@@ -480,7 +489,16 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
           runsOf(m).forEach((r) => b.append(runNode(r)));
           b.style.cssText = `left:${m.x * p.scale}px;top:${m.y * p.scale}px;color:${m.color};font-size:${m.size * p.scale}px;font-family:${fontStack(fontOf(m))};line-height:${m.lh || TEXT.lineHeight}`
             + (m.wrap ? `;width:${m.wrap * p.scale}px;white-space:pre-wrap` : '') + (m.align ? `;text-align:${m.align}` : '');
+          if (m.cover) { // an edited paragraph: the original is hidden under the page's own background colour
+            const c = document.createElement('div'); c.className = 'mk-cover'; const [x, y, w, h] = m.cover.box;
+            c.style.cssText = `left:${x * p.scale}px;top:${y * p.scale}px;width:${w * p.scale}px;height:${h * p.scale}px;background:${m.cover.bg}`;
+            p.boxes.append(c);
+          }
           p.boxes.append(b);
+          if (m.cover) { // a PDF cannot move the text below down: say so when the edit needs more room than it had
+            const over = b.offsetHeight > (m.cover.box[3] + m.size * 0.6) * p.scale;
+            b.classList.toggle('mk-over', over); b.title = over ? 'Longer than the original: it may overlap the text below' : '';
+          }
           return;
         }
         const g = svgEl('g', { 'data-id': m.id, class: `mk-mark${st.sel === m.id ? ' on' : ''}` });
@@ -504,14 +522,14 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   function mode() {
     const m = selMark();
     if (st.tool === 'table' || m?.type === 'table' || editingTable()) return 'table';
-    if (st.tool === 'text' || m?.type === 'text' || editingBox()) return 'text';
+    if (st.tool === 'text' || st.tool === 'edit' || m?.type === 'text' || editingBox()) return 'text';
     if (st.tool === 'highlight' || m?.type === 'highlight') return 'highlight';
     if (st.tool === 'stamp' || m?.type === 'image') return 'stamp';
     if (m || ['pen', 'line', 'arrow', 'rect'].includes(st.tool)) return 'shape';
     return '';
   }
   // The colour box is about text while the Text box tool is on or a text box is picked, else about shapes.
-  function textMode() { return st.tool === 'text' || selMark()?.type === 'text'; }
+  function textMode() { return st.tool === 'text' || st.tool === 'edit' || selMark()?.type === 'text'; }
   function refreshBar() {
     const m = selMark();
     mk.dataset.mode = mode();
@@ -653,6 +671,11 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     st.width = +e.target.value; $('#mk-wv').textContent = e.target.value;
     const m = selMark(); if (m && m.width) tweak(m, (x) => { x.width = st.width; });
   };
+  // Edit text: Edit (new text in the paragraph's own format) or Markup (new text in your text colour); kept in this browser
+  const showEmode = () => root.querySelectorAll('[data-emode]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.emode === 'markup') === st.markup)));
+  root.querySelector('.mk-emode').onclick = (e) => { const b = e.target.closest('[data-emode]'); if (!b) return; st.markup = b.dataset.emode === 'markup'; try { localStorage.setItem('fb-mk-edit-markup', st.markup ? '1' : '0'); } catch { /* not kept */ } showEmode(); };
+  root.querySelector('.mk-emode').addEventListener('pointerdown', (e) => e.preventDefault()); // keep the caret in the edit
+  showEmode();
   // Text size (pt): the picked text box, and every new one after it.
   $('#mk-s').onchange = (e) => {
     const v = Math.min(72, Math.max(6, Math.round(+e.target.value) || textSize));
@@ -714,6 +737,23 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     if (m?.type === 'text' && fontOf(m) !== st.font) { snapshot(); m.font = st.font; changed(); }
     if (m?.type === 'table' && fontOf(m) !== st.font) tableChange((x) => { x.font = st.font; });
   };
+  // Apply default style (v2.21, Feedback; shown when the site gives defaults): the picked text box or edited paragraph
+  // takes the admin's font and text colour once (one Undo step); its characters lose their own colours. Nothing is
+  // locked: the font menu and colour box change it again as usual.
+  if ($('#mk-apply')) {
+    $('#mk-apply').addEventListener('pointerdown', (e) => e.preventDefault()); // keep the open box open until the click
+    $('#mk-apply').onclick = async () => {
+      const ed = editingBox(); const id = ed?.dataset.id || (selMark()?.type === 'text' ? st.sel : null);
+      if (!id) { onStatus(t('Pick a text box or an edited paragraph first, then Apply default style', 'เลือกกล่องข้อความหรือย่อหน้าที่แก้ก่อน แล้วกดใช้รูปแบบมาตรฐาน')); return; }
+      ed?.blur(); // its typing goes into the mark first
+      const m = st.marks.find((x) => x.id === id); if (!m) return;
+      const color = defaults.textColor || TEXT.color;
+      await loadFonts([font0]);
+      snapshot(); m.font = font0; m.color = color;
+      m.runs = (m.runs || [{ t: m.text || '' }]).map(({ c, ...r }) => r);
+      st.sel = id; st.font = font0; st.textColor = color; changed();
+    };
+  }
   const undo = () => { editingBox()?.blur(); if (!st.undo.length) return; st.redo.push(JSON.stringify(st.marks)); st.marks = JSON.parse(st.undo.pop()); st.sel = null; changed(); };
   const redo = () => { editingBox()?.blur(); if (!st.redo.length) return; st.undo.push(JSON.stringify(st.marks)); st.marks = JSON.parse(st.redo.pop()); st.sel = null; changed(); };
   const del = () => { editingBox()?.blur(); if (!st.sel) return; snapshot(); st.marks = st.marks.filter((m) => m.id !== st.sel); st.sel = null; changed(); };
@@ -913,7 +953,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     menu.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } };
     menu.onclick = (e) => {
       const k = e.target.closest('[data-act]')?.dataset.act; if (!k) return; closeMenu();
-      const copyOf = (src) => { const c = JSON.parse(src); c.id = uid(); return c; };
+      const copyOf = (src) => { const c = JSON.parse(src); c.id = uid(); delete c.cover; return c; }; // a copied edit is new text
       if (k === 'copy') clip = JSON.stringify(m);
       else if (k === 'del') { st.sel = m.id; del(); }
       else if (k === 'dup') { snapshot(); const c = copyOf(JSON.stringify(m)); shift(c, 12, 12); st.marks.push(c); st.sel = c.id; changed(); }
@@ -1007,6 +1047,12 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
       e.preventDefault();
       if (!st.stamp) { onStatus(t('Choose an image first: Add image…, or one of the recent images.', 'เลือกรูปก่อน: เพิ่มรูป… หรือรูปล่าสุด')); return; }
       openOnTap(e, () => placeStamp(p, pt));
+      return;
+    }
+    if (st.tool === 'edit') { // click a paragraph of the PDF to edit it in place
+      const hit = tgt.closest('.mk-box'); const xy = [e.clientX, e.clientY];
+      if (hit) { openOnTap(e, () => { st.sel = hit.dataset.id; paint(); editBox(p, hit.dataset.id, false, xy); }); e.preventDefault(); return; }
+      e.preventDefault(); editAt(p, pt).catch((err) => console.error(err));
       return;
     }
     if (st.tool === 'text') {
@@ -1179,13 +1225,69 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     };
     b.onpaste = (e) => { e.preventDefault(); exec('insertText', e.clipboardData?.getData('text/plain') || ''); };
     b.oninput = (e) => { if (e.inputType === 'insertText' && e.data === '>') arrowize(); updateFmt(); caretInView(); };
+    // Markup (Edit text): what is typed into a paragraph of the PDF takes your text colour; Edit keeps the paragraph's
+    b.onbeforeinput = (e) => {
+      if (!m.cover || !st.markup || !/^insert(Text|CompositionText|FromPaste|ReplacementText)$/.test(e.inputType)) return;
+      if (getSelection().isCollapsed) exec('foreColor', st.textColor);
+    };
     b.onblur = () => {
       pagesEl.style.paddingBottom = '';
       b.onblur = null; b.classList.remove('editing'); b.contentEditable = 'false';
       m.runs = readRuns(b); m.text = m.runs.map((x) => x.t).join('');
-      if (!m.text.trim()) { st.marks = st.marks.filter((x) => x.id !== id); if (st.sel === id) st.sel = null; } // an emptied box goes
+      if (!m.text.trim() && !m.cover) { st.marks = st.marks.filter((x) => x.id !== id); if (st.sel === id) st.sel = null; } // an emptied box goes (an emptied edit deletes the paragraph)
       changed();
     };
+  }
+
+  // ---------- Edit text ----------
+  // The paragraph under point pt (page units) becomes a text box in its place: its text, the nearest site font, its
+  // size, line spacing and colour; the original is covered on screen and removed from the downloaded PDF.
+  async function editAt(p, pt) {
+    if (!p.page) return; // an added blank page has no text of its own
+    const paras = await (p.paras ||= pageText(p));
+    const pad = 2; const u = paras.findLast(({ box: [x, y, w, h] }) => pt[0] >= x - pad && pt[0] <= x + w + pad && pt[1] >= y - pad && pt[1] <= y + h + pad);
+    if (!u) return;
+    const n = pages.indexOf(p); const key = `${n}:${u.box.map((v) => v.toFixed(1)).join(',')}`;
+    const had = st.marks.find((m) => m.cover?.key === key);
+    if (had) { st.sel = had.id; paint(); editBox(p, had.id); return; }
+    const font = u.fam ? siteFont(u.fam) : 'Sarabun'; await loadFonts([font]); // OCR text has no font name
+    const { ink, bg } = sampleColours(p, u.box);
+    const c = document.createElement('canvas').getContext('2d'); c.font = `${u.size}px ${fontStack(font)}`;
+    const mt = c.measureText('Hg'); const asc = mt.fontBoundingBoxAscent ?? u.size * 0.8; const desc = mt.fontBoundingBoxDescent ?? u.size * 0.25;
+    const lh = u.lines > 1 ? u.lh : TEXT.lineHeight;
+    snapshot();
+    const m = {
+      id: uid(), page: n, type: 'text', x: u.align ? u.col[0] : u.box[0] + 1, y: u.first - ((lh * u.size - asc - desc) / 2 + asc), align: u.align,
+      runs: u.runs.map((r) => ({ t: r.t, ...(r.b ? { b: 1 } : {}), ...(r.i ? { i: 1 } : {}) })), text: u.text, color: ink, size: u.size, font, lh,
+      // wrap width: a paragraph keeps its own width; one line may run to the page's text margin; centred text
+      // stays centred in the page's text column; right-aligned text keeps its own right edge
+      wrap: u.align === 'right' ? u.box[0] + u.box[2] - 1 - u.col[0] : u.align ? u.col[1] - u.col[0] : u.lines > 1 ? u.box[2] + u.size * 0.3 : Math.max(u.box[2], u.col[1] - u.box[0]) + u.size * 0.3,
+      cover: { key, box: u.box, bg, scan: !!p.scanned, rects: u.rects.map(([x0, y0, x1, y1]) => [x0 - u.size * 0.8, y0, x1, y1]) },
+    };
+    st.marks.push(m); st.sel = m.id; changed(); editBox(p, m.id, true);
+  }
+  // The page's paragraphs (no OCR on this site: a scanned page has none, and is said so).
+  async function pageText(p) {
+    const own = await pageParagraphs(p.page);
+    if (!own.length) onStatus(t('No text to edit on this page (it may be a scan). Use a text box instead.', 'หน้านี้ไม่มีข้อความให้แก้ (อาจเป็นภาพสแกน) ใช้กล่องข้อความแทน'));
+    return own;
+  }
+  // The text and background colours under a box, from the drawn page: the darkest and the most common light pixels.
+  function sampleColours(p, [x, y, w, h]) {
+    const cv = p.canvas; const k = cv.width / p.w; const fall = { ink: '#000000', bg: '#ffffff' };
+    if (!cv.width) return fall;
+    try {
+      const d = cv.getContext('2d').getImageData(Math.max(0, x * k), Math.max(0, y * k), Math.max(1, w * k), Math.max(1, h * k)).data;
+      const px = []; for (let i = 0; i < d.length; i += 16) px.push([d[i], d[i + 1], d[i + 2], 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]]);
+      px.sort((a, b) => a[3] - b[3]);
+      const avg = (list) => `#${[0, 1, 2].map((j) => Math.round(list.reduce((s, q) => s + q[j], 0) / list.length).toString(16).padStart(2, '0')).join('')}`;
+      // Ink: the darkest 1% (thin Thai strokes have few solid pixels; a wider share averages in their grey edges, and
+      // the new text came out lighter than the old). A near-black grey is black drawn smooth: it becomes black.
+      const dark = px.slice(0, Math.max(1, Math.round(px.length * 0.01)));
+      let ink = avg(dark); const [r, g, b] = [1, 3, 5].map((i) => parseInt(ink.slice(i, i + 2), 16));
+      if (Math.max(r, g, b) < 72 && Math.max(r, g, b) - Math.min(r, g, b) < 24) ink = '#000000';
+      return { ink, bg: avg(px.slice(Math.floor(px.length * 0.6))) };
+    } catch { return fall; }
   }
 
   // An edited paragraph's runs with its line breaks where the screen wraps them (the PDF has no wrapping).
@@ -1306,6 +1408,19 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     // Stamps: each image is embedded once, however many times it is placed.
     const imgs = new Map();
     const imageOf = (src) => { if (!imgs.has(src)) { const b = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0)); imgs.set(src, /^data:image\/jpe?g/.test(src) ? out.embedJpg(b) : out.embedPng(b)); } return imgs.get(src); };
+    // Edited paragraphs: their old text is removed from the page (search and copy no longer find it); where it cannot
+    // be removed, it is covered with the page's background colour. The old streams are dropped before saving.
+    const edits = st.marks.filter((m) => m.type === 'text' && m.cover); let covered = 0;
+    const { removeText, dropUnused } = edits.length ? await import('./pdf-redact.js') : {};
+    for (const n of [...new Set(edits.map((m) => m.page))]) {
+      const mine = edits.filter((m) => m.page === n); const areas = mine.flatMap((m) => m.cover.rects);
+      const hits = removeText(out, PDFLib, n, areas); let k = 0;
+      for (const m of mine) {
+        const got = m.cover.rects.map(() => hits[k++]);
+        // a scan has no text to remove: its picture is covered (no note); otherwise covering is the fallback
+        if (got.some((h) => !h)) { if (!m.cover.scan) covered++; const [x, y, w, h] = m.cover.box; const a = P0(n, [x, y + h]); outPages[n].drawRectangle({ x: a.x, y: a.y, width: w, height: h, color: hex(m.cover.bg) }); }
+      }
+    }
     // Highlights first, so every other mark (and the page's ink, through multiply) sits on top of them.
     const order = [...st.marks.filter((m) => m.type === 'highlight'), ...st.marks.filter((m) => m.type !== 'highlight')];
     for (const m of order) {
@@ -1349,6 +1464,8 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
       }
     }
     exportNotes = [...(writer ? writer.notes : []), ...formNotes];
+    if (covered) exportNotes.push(`${covered} edited paragraph${covered > 1 ? 's' : ''} could not be removed from the page (the PDF draws ${covered > 1 ? 'them' : 'it'} in a way this tool cannot change), so ${covered > 1 ? 'they were' : 'it was'} covered instead`);
+    if (edits.length) dropUnused(out, PDFLib); // else the replaced streams, old words and all, are saved too
     return out.save();
   }
   let exportNotes = [];

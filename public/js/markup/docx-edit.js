@@ -3,7 +3,7 @@
 // as a zip (JSZip) and only word/document.xml changes, so styles, headers, footers, images and page layout stay as
 // they were. Only the changed characters are rewritten, so the rest of a paragraph keeps its bold, colours and fonts.
 // New text takes the font and size of the text before it; typed into the document (not a text box) it is in the
-// feedback colour (TYPED, v2.16.4), and it is written into the file as it is typed, so it shows in that colour at once.
+// feedback colour (TYPED, v2.16.4; v2.21: the site's default text colour), and it is written into the file as it is typed, so it shows in that colour at once.
 // The toolbar sets the font, size and colour of selected text, and adds text boxes, lines and arrows (Word shapes);
 // shapes and text boxes already in the file are shown, can be moved or deleted, and their text edited.
 // The text is shown in pages with each page's header and footer (typing there keeps the file's format), and page
@@ -124,15 +124,31 @@ function styleReader(stylesXml, themeXml, numberingXml) {
   const base = { r: rProps(kid(kid(dd, 'rPrDefault'), 'rPr')), p: pProps(kid(kid(dd, 'pPrDefault'), 'pPr')) };
   const memo = new Map();
   function style(id) {
-    if (!id || !styles.has(id)) return { r: {}, p: {}, borders: false };
+    if (!id || !styles.has(id)) return { r: {}, p: {}, edges: {} };
     if (memo.has(id)) return memo.get(id);
-    memo.set(id, { r: {}, p: {}, borders: false }); // a style based on itself stops here
+    memo.set(id, { r: {}, p: {}, edges: {} }); // a style based on itself stops here
     const s = styles.get(id); const parent = style(val(kid(s, 'basedOn')));
-    const tb = kid(kid(s, 'tblPr'), 'tblBorders');
-    const out = { r: { ...parent.r, ...rProps(kid(s, 'rPr')) }, p: { ...parent.p, ...pProps(kid(s, 'pPr')) }, borders: tb ? hasBorder(tb) : parent.borders };
+    const out = { r: { ...parent.r, ...rProps(kid(s, 'rPr')) }, p: { ...parent.p, ...pProps(kid(s, 'pPr')) }, edges: { ...parent.edges, ...borderSides(kid(kid(s, 'tblPr'), 'tblBorders')) } };
     memo.set(id, out); return out;
   }
-  const hasBorder = (tb) => [...tb.children].some((b) => !['nil', 'none'].includes(val(b)));
+  // Table borders (v2.21), side by side: { top, bottom, left, right, insideH, insideV }, each { w (pt), style, color }
+  // or null (nil / none). A side the element leaves out is not in the object, so the style below it still counts.
+  const THEME = { text1: 'tx1', text2: 'tx2', background1: 'bg1', background2: 'bg2', hyperlink: 'hlink', followedHyperlink: 'folHlink' };
+  const DASH = { dotted: 'dotted', dashed: 'dashed', dashSmallGap: 'dashed', dotDash: 'dashed', dotDotDash: 'dotted', double: 'double', triple: 'double' };
+  function edge(e) {
+    const v = val(e); if (!v || v === 'nil' || v === 'none') return null;
+    const theme = attr(e, 'themeColor'); const c = attr(e, 'color');
+    const color = (theme && scheme[THEME[theme] || theme]) || (c && c !== 'auto' ? `#${c}` : '#000');
+    const style = DASH[v] || 'solid';
+    return { w: Math.max(style === 'double' ? 2.25 : 0.25, (+attr(e, 'sz') || 4) / 8), style, color };
+  }
+  function borderSides(b) {
+    const o = {}; if (!b) return o;
+    for (const [side, alt] of [['top'], ['bottom'], ['left', 'start'], ['right', 'end'], ['insideH'], ['insideV']]) {
+      const e = kid(b, side) || (alt && kid(b, alt)); if (e) o[side] = edge(e);
+    }
+    return o;
+  }
 
   // Lists (numbering.xml): a paragraph's numId points to a list definition; each level has a number format, the
   // marker text ("%1.") and its own indent. Each numId counts on its own (checked against Word).
@@ -161,8 +177,40 @@ function styleReader(stylesXml, themeXml, numberingXml) {
       return { p: lv ? { ...base.p, ...st.p, ...lv.p, ...own } : merged, r: { ...base.r, ...st.r }, level: lv, ilvl: merged.ilvl || 0 };
     },
     run(r, paraR) { const rPr = kid(r, 'rPr'); return { ...paraR, ...style(val(kid(rPr, 'rStyle'))).r, ...rProps(rPr) }; },
-    tableBorders(tbl) { const tblPr = kid(tbl, 'tblPr'); const tb = kid(tblPr, 'tblBorders'); return tb ? hasBorder(tb) : style(val(kid(tblPr, 'tblStyle'))).borders; },
+    // The table's sides: its style (and the styles it is based on), then its own tblBorders, side by side.
+    tableEdges(tbl) { const tblPr = kid(tbl, 'tblPr'); return { ...style(val(kid(tblPr, 'tblStyle'))).edges, ...borderSides(kid(tblPr, 'tblBorders')) }; },
+    cellEdges(tc) { return borderSides(kid(kid(tc, 'tcPr'), 'tcBorders')); },
   };
+}
+
+// Table borders (v2.21; before, one yes/no for the whole table, and cell borders were not read). rows: per table row,
+// its cells as { tc, td, c (first grid column), span, cont (rest of a vertical merge) }. Each cell takes the table's
+// outer side or its inside line by where it sits, then its own tcBorders. Where two cells share a line the heavier
+// one wins, and both cells get it. Lines go into CSS variables (office-edit.css): a collapsed table draws all four
+// sides; the paged view (separate borders, rows moved between pages) draws right and bottom, plus the left of the
+// first cell, and the top of the first row and of a row that starts a page.
+const css = (e) => (e ? `${e.w}pt ${e.style} ${e.color}` : 'none');
+const heavier = (a, b) => (!a ? b : !b ? a : b.w > a.w ? b : a);
+function drawBorders(rows, t, cellEdges) {
+  const cols = Math.max(1, ...rows.map((r) => r.reduce((n, x) => Math.max(n, x.c + x.span), 0)));
+  const last = rows.length - 1;
+  for (const [ri, r] of rows.entries()) {
+    for (const x of r) {
+      const own = cellEdges(x.tc);
+      const side = (k, outer, inner) => (k in own ? own[k] : outer ? t[k] ?? null : t[inner] ?? null);
+      x.e = { top: side('top', ri === 0, 'insideH'), bottom: side('bottom', ri === last, 'insideH'), left: side('left', x.c === 0, 'insideV'), right: side('right', x.c + x.span >= cols, 'insideV') };
+    }
+  }
+  const at = (r, c) => r?.find((x) => c >= x.c && c < x.c + x.span);
+  for (const [ri, r] of rows.entries()) {
+    for (const [i, x] of r.entries()) {
+      const next = r[i + 1];
+      if (next && next.c === x.c + x.span) x.e.right = next.e.left = heavier(x.e.right, next.e.left);
+      const below = at(rows[ri + 1], x.c);
+      if (below) x.e.bottom = below.e.top = below.cont ? null : heavier(x.e.bottom, below.e.top);
+    }
+  }
+  for (const r of rows) for (const x of r) for (const k of ['top', 'bottom', 'left', 'right']) x.td.style.setProperty(`--b${k[0]}`, css(x.e[k]));
 }
 
 // List markers: numbers in the level's format; bullets from symbol fonts shown as the matching Unicode character.
@@ -214,7 +262,12 @@ function runCss(r, thai) {
 
 // Opens the editor in `root`. bytes: the .docx (ArrayBuffer); t(en, th): translates labels. Resolves
 // { isDirty(), save() }; save() resolves the edited .docx as an ArrayBuffer.
-export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
+// defaults (v2.21, the site's admin console "Markup Defaults"): { font, size, textColor, shapeColor }. Typed text
+// (Markup), new text boxes and Apply default style take the font / size / text colour; new lines and arrows the shape
+// colour. Without it (Finance Team Tools) the constants above are used.
+export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {} } = {}) {
+  const okHex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : null);
+  const D = { font: defaults.font || BOX.font, size: +defaults.size || BOX.size, color: okHex(defaults.textColor) || TYPED, shape: okHex(defaults.shapeColor) || SHAPE.color };
   const JSZip = await loadJSZip();
   let zip;
   try { zip = await JSZip.loadAsync(bytes.slice(0)); } catch { zip = null; }
@@ -304,20 +357,24 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   }
   function renderTable(tbl) {
     const table = document.createElement('table');
-    table.className = `de-tbl${st.tableBorders(tbl) ? ' de-borders' : ''}`;
+    table.className = 'de-tbl';
     if (val(kid(kid(tbl, 'tblPr'), 'jc')) === 'center') table.style.margin = '0 auto';
+    const grid = [];
     for (const tr of kids(tbl, 'tr')) {
-      const row = table.insertRow();
+      const row = table.insertRow(); const cells = []; let c = +val(kid(kid(tr, 'trPr'), 'gridBefore')) || 0; grid.push(cells);
       for (const tc of kids(tr, 'tc')) {
         const tcPr = kid(tc, 'tcPr'); const td = row.insertCell();
         const span = +val(kid(tcPr, 'gridSpan')) || 1; if (span > 1) td.colSpan = span;
-        const vm = kid(tcPr, 'vMerge'); if (vm && val(vm) !== 'restart') td.classList.add('de-vcont'); // rest of a vertically merged cell
+        const vm = kid(tcPr, 'vMerge'); const cont = !!vm && val(vm) !== 'restart';
+        if (cont) td.classList.add('de-vcont'); // rest of a vertically merged cell
+        cells.push({ tc, td, c, span, cont }); c += span;
         const w = kid(tcPr, 'tcW'); if (attr(w, 'type') === 'dxa') td.style.width = `${+attr(w, 'w') / 15}px`;
         const fill = attr(kid(tcPr, 'shd'), 'fill'); if (fill && fill !== 'auto') td.style.background = `#${fill}`;
         const va = val(kid(tcPr, 'vAlign')); if (va) td.style.verticalAlign = va === 'center' ? 'middle' : va;
         renderBlock(tc, td);
       }
     }
+    drawBorders(grid, st.tableEdges(tbl), st.cellEdges);
     return table;
   }
   function renderBlock(el, into) {
@@ -491,7 +548,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   function newShape(kind, g) {
     checkpoint();
     const id = nextId++; const name = { box: 'Text Box', line: 'Straight Connector', arrow: 'Straight Arrow Connector' }[kind];
-    const f = BOX.font; const sz = BOX.size * 2; const color = BOX.color.slice(1).toUpperCase();
+    const f = D.font; const sz = Math.round(D.size * 2); const color = D.color.slice(1).toUpperCase();
     const rPr = `<w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${f}" w:cs="${f}"/><w:color w:val="${color}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`;
     const ln = kind === 'box' ? '<a:noFill/><a:ln><a:noFill/></a:ln>'
       : `<a:ln w="${Math.round(lineWidth() * 12700)}"><a:solidFill><a:srgbClr val="${lineColor().slice(1).toUpperCase()}"/></a:solidFill>${kind === 'arrow' ? '<a:tailEnd type="triangle"/>' : ''}</a:ln>`;
@@ -537,14 +594,14 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       <div class="de-group" role="group" aria-label="${t('Text', 'ข้อความ')}">
         <select id="de-font" title="${t('Font of the selected text', 'แบบอักษรของข้อความที่เลือก')}">${fontList.length ? `<optgroup label="${t('In this file', 'ในไฟล์นี้')}">${fontList.map((f) => opt(f)).join('')}</optgroup><optgroup label="${t('More fonts', 'แบบอักษรอื่น')}">` : ''}${FONTS.map((f) => opt(f)).join('')}${fontList.length ? '</optgroup>' : ''}</select>
         <select id="de-size" title="${t('Size of the selected text (pt)', 'ขนาดของข้อความที่เลือก (pt)')}">${SIZES.map((n) => opt(n)).join('')}</select>
-        <label class="de-swatch" title="${t('Colour of the selected text', 'สีของข้อความที่เลือก')}">A <input type="color" id="de-color" value="${BOX.color}"></label>${presets('de-color')}
+        <label class="de-swatch" title="${t('Colour of the selected text', 'สีของข้อความที่เลือก')}">A <input type="color" id="de-color" value="${D.color}"></label>${presets('de-color')}
       </div>
       <div class="de-group" role="group" aria-label="${t('Insert', 'แทรก')}">
         <button type="button" data-tool="edit" aria-pressed="true" title="${t('Click text to edit it; click a shape to pick it', 'แตะข้อความเพื่อแก้ไข แตะรูปร่างเพื่อเลือก')}">${t('Edit', 'แก้ไข')}</button>
         <button type="button" data-tool="box" aria-pressed="false" title="${t('Drag on the page to add a text box', 'ลากบนหน้าเพื่อเพิ่มกล่องข้อความ')}">${t('Text box', 'กล่องข้อความ')}</button>
         <button type="button" data-tool="line" aria-pressed="false" title="${t('Drag to draw a line (Shift: 45° steps)', 'ลากเพื่อวาดเส้น (Shift: ทีละ 45°)')}">${t('Line', 'เส้น')}</button>
         <button type="button" data-tool="arrow" aria-pressed="false" title="${t('Drag to draw an arrow (Shift: 45° steps)', 'ลากเพื่อวาดลูกศร (Shift: ทีละ 45°)')}">${t('Arrow', 'ลูกศร')}</button>
-        <label class="de-swatch" title="${t('Line colour (also the border of a picked text box)', 'สีเส้น (และขอบของกล่องข้อความที่เลือก)')}"><svg width="14" height="14" aria-hidden="true"><path d="M2 12 12 2" stroke="currentColor" stroke-width="2"/></svg> <input type="color" id="de-lcolor" value="${SHAPE.color}"></label>${presets('de-lcolor')}
+        <label class="de-swatch" title="${t('Line colour (also the border of a picked text box)', 'สีเส้น (และขอบของกล่องข้อความที่เลือก)')}"><svg width="14" height="14" aria-hidden="true"><path d="M2 12 12 2" stroke="currentColor" stroke-width="2"/></svg> <input type="color" id="de-lcolor" value="${D.shape}"></label>${presets('de-lcolor')}
         <select id="de-lwidth" title="${t('Line width', 'ความหนาเส้น')}">${opt(0, t('No line', 'ไม่มีเส้น'))}${WIDTHS.map((w) => opt(w, `${w} pt`)).join('')}</select>
         <button type="button" id="de-del" disabled title="${t('Delete the picked shape (Delete key)', 'ลบรูปร่างที่เลือก (ปุ่ม Delete)')}">${t('Delete', 'ลบ')}</button>
       </div>
@@ -555,6 +612,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       </div>
       <div class="de-group de-emode" role="group" aria-label="${t('New text', 'ข้อความใหม่')}"><span class="de-cap" aria-hidden="true">${t('New text:', 'ข้อความใหม่:')}</span>
         <button type="button" data-emode="markup" aria-pressed="true" title="${t('Typed text in the feedback colour', 'ข้อความที่พิมพ์เป็นสีความเห็น')}">${t('Markup', 'มาร์กอัป')}</button><button type="button" data-emode="edit" aria-pressed="false" title="${t('Typed text takes the format of the text before it', 'ข้อความที่พิมพ์ใช้รูปแบบของข้อความก่อนหน้า')}">${t('Edit', 'แก้ไข')}</button>
+        <button type="button" id="de-apply" title="${t(`Give the selected text (or the paragraph with the cursor, or the picked text box) the default style: ${D.font}, ${D.color}. You can change it afterwards.`, `ใช้รูปแบบมาตรฐานกับข้อความที่เลือก (หรือย่อหน้าที่มีเคอร์เซอร์ หรือกล่องข้อความที่เลือก): ${D.font} สี ${D.color} เปลี่ยนภายหลังได้`)}">${t('Apply default style', 'ใช้รูปแบบมาตรฐาน')}</button>
       </div>
       <div class="de-group" role="group" aria-label="${t('Page', 'หน้า')}">
         <button type="button" id="de-hf" aria-pressed="false" title="${t('Type in the headers and footers', 'พิมพ์ในหัวกระดาษและท้ายกระดาษ')}">${t('Header & footer', 'หัว/ท้ายกระดาษ')}</button><button type="button" id="de-pn" title="${t('Page numbers: format, first number, start and stop page', 'เลขหน้า: รูปแบบ เลขแรก หน้าเริ่มและหน้าสุดท้าย')}">${t('Page numbers', 'เลขหน้า')}</button>
@@ -565,7 +623,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   $('de-lwidth').value = String(SHAPE.width);
   // The colour and width new lines and arrows take (v2.16.2): the person's last choice. Picking a shape only shows that
   // shape's own line (a text box: black, No line) while it is picked; it never becomes the drawing default.
-  const pen = { color: SHAPE.color, width: SHAPE.width };
+  const pen = { color: D.shape, width: SHAPE.width };
   const lineColor = () => pen.color;
   const lineWidth = () => pen.width;
   const note = (text) => { $('de-note').textContent = text; };
@@ -632,7 +690,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   function commit(i) {
     const it = items[i]; const text = textOf(it.div);
     const typed = setText(it.p, text);
-    if (markup && !it.div.closest('.de-shape')) for (const [s, e] of typed) for (const run of isolate(it.p, s, e)) SET.color(TYPED)(rPrOf(run));
+    if (markup && !it.div.closest('.de-shape')) for (const [s, e] of typed) for (const run of isolate(it.p, s, e)) SET.color(D.color)(rPrOf(run));
     mergeRuns(it.p);
     pieces.set(it.p, collect(it.p));
     it.text = text; dirty = true;
@@ -853,7 +911,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     size: (pt) => (rPr) => { prop(rPr, 'sz', { val: Math.round(pt * 2) }); prop(rPr, 'szCs', { val: Math.round(pt * 2) }); },
     color: (c) => (rPr) => prop(rPr, 'color', { val: c.slice(1).toUpperCase() }, ['themeColor', 'themeTint', 'themeShade']),
   };
-  function format(set) {
+  function format(set, { para = false } = {}) {
     const r = saved?.startContainer.isConnected ? saved : null;
     let targets = [];
     if (sel?.kind === 'box' && (!r || r.collapsed || !sel.el.contains(r.startContainer))) {
@@ -866,6 +924,9 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
         const e = d.contains(r.endContainer) ? lenTo(d, r.endContainer, r.endOffset) : Infinity;
         if (e > s) targets.push({ i, s, e, all: s === 0 && e === Infinity });
       });
+    } else if (para && r) { // Apply default style with only a cursor: its whole paragraph
+      const i = items.findIndex((it) => it.div.isConnected && it.div.contains(r.startContainer));
+      if (i >= 0) targets.push({ i, s: 0, e: Infinity, all: true });
     }
     if (!targets.length) { note(t('Select some text first (or pick a text box), then choose the font, size or colour', 'เลือกข้อความก่อน (หรือเลือกกล่องข้อความ) แล้วจึงเลือกแบบอักษร ขนาด หรือสี')); return; }
     checkpoint();
@@ -883,11 +944,19 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     if (!first.all) { // keep the same text selected, for the next change
       const range = document.createRange(); range.setStart(...pointAt(items[first.i].div, first.s)); range.setEnd(...pointAt(items[last.i].div, last.e));
       const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
+    } else if (para && !sel) { // Apply default style on a paragraph: the cursor goes back to its start
+      const range = document.createRange(); range.setStart(...pointAt(items[first.i].div, 0)); range.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
     }
   }
   $('de-font').addEventListener('change', (e) => format(SET.font(e.target.value)));
   $('de-size').addEventListener('change', (e) => format(SET.size(+e.target.value)));
   $('de-color').addEventListener('change', (e) => format(SET.color(e.target.value)));
+  // Apply default style (v2.21): the default font and text colour, once (one Undo step); nothing stays locked.
+  $('de-apply').addEventListener('click', () => {
+    format((rPr) => { SET.font(D.font)(rPr); SET.color(D.color)(rPr); }, { para: true });
+    if (saved?.startContainer.isConnected) show(saved.startContainer);
+  });
 
   // Text -> run pieces: w:t for text, w:tab for tabs, w:br for line breaks.
   function textPieces(text) {
@@ -1079,8 +1148,17 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       if (c.namespaceURI !== W) continue;
       if (c.localName === 'p') into.append(renderHfPara(c, ctx, part, list));
       else if (c.localName === 'tbl') {
-        const tb = document.createElement('table'); tb.className = `de-tbl${st.tableBorders(c) ? ' de-borders' : ''}`; tb.style.width = '100%';
-        for (const tr of kids(c, 'tr')) { const row = tb.insertRow(); for (const tc of kids(tr, 'tc')) { const td = row.insertCell(); const w = kid(kid(tc, 'tcPr'), 'tcW'); if (attr(w, 'type') === 'dxa') td.style.width = `${W15(+attr(w, 'w'))}px`; renderHf(tc, ctx, part, list, td); } }
+        const tb = document.createElement('table'); tb.className = 'de-tbl'; tb.style.width = '100%'; const grid = [];
+        for (const tr of kids(c, 'tr')) {
+          const row = tb.insertRow(); const cells = []; let col = 0; grid.push(cells);
+          for (const tc of kids(tr, 'tc')) {
+            const td = row.insertCell(); const tcPr = kid(tc, 'tcPr'); const w = kid(tcPr, 'tcW'); if (attr(w, 'type') === 'dxa') td.style.width = `${W15(+attr(w, 'w'))}px`;
+            const span = +val(kid(tcPr, 'gridSpan')) || 1; if (span > 1) td.colSpan = span;
+            const vm = kid(tcPr, 'vMerge'); cells.push({ tc, td, c: col, span, cont: !!vm && val(vm) !== 'restart' }); col += span;
+            renderHf(tc, ctx, part, list, td);
+          }
+        }
+        drawBorders(grid, st.tableEdges(c), st.cellEdges);
         into.append(tb);
       } else if (c.localName === 'sdt') renderHf(kid(c, 'sdtContent') || c, ctx, part, list, into);
     }
