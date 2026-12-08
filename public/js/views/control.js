@@ -33,6 +33,8 @@ const SOURCES = [
   ['js/ui.js', () => tr('Windows and messages', 'หน้าต่างและข้อความ')],
   ['js/print.js', () => tr('Print', 'พิมพ์')],
   ['js/api.js', () => tr('Uploads', 'การอัปโหลด')],
+  ['js/rename.js', () => tr('Project cards', 'การ์ดโครงการ')],
+  ['js/carry.js', () => tr('Project cards', 'การ์ดโครงการ')],
 ];
 const TR = /\btr\(\s*'((?:[^'\\]|\\.)*)'\s*,\s*'((?:[^'\\]|\\.)*)'/g;
 const unq = (x) => x.replace(/\\(.)/g, '$1');

@@ -3,6 +3,7 @@
 import { tr, locale } from './i18n.js';
 import { esc, icon, num2, moneyOr, dateTimeFmt } from './ui.js';
 import { downloadUrl, viewUrl, previewUrl, fileId } from './api.js';
+import { renameBtn } from './rename.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const near = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d + n); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
@@ -94,7 +95,7 @@ document.addEventListener('focusin', warm);
 // A saved file: name (opens the preview) and a download link.
 // opt.unsaved (v2.13): the file was uploaded or sent from the Edit page but not kept with Save yet.
 export const fileChip = (f, opt) => (f?.id ? `<span class="fchip">${icon('file', 16)}<a href="${esc(viewUrl(f))}" data-preview="${esc(previewUrl(f))}" data-view="${esc(viewUrl(f))}" data-dl="${esc(downloadUrl(f))}" data-title="${esc(f.name || f.id)}" title="${esc(tr('Preview', 'ดูตัวอย่าง'))}">${esc(f.name || f.id)}</a>
-  <a class="icon-btn" href="${esc(downloadUrl(f))}" download title="${esc(tr('Download', 'ดาวน์โหลด'))}">${icon('download', 16)}</a></span>${opt?.unsaved ? notSaved() : ''}` : '');
+  ${opt?.rename ? renameBtn(f) : ''}<a class="icon-btn" href="${esc(downloadUrl(f))}" download title="${esc(tr('Download', 'ดาวน์โหลด'))}">${icon('download', 16)}</a></span>${opt?.unsaved ? notSaved() : ''}` : '');
 
 /* ---------- unsaved work (v2.13) ---------- */
 // The "Not saved" tag on a file, card or box until Save is pressed.

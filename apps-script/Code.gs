@@ -146,7 +146,7 @@ const ACTIONS = {
   setOrgStatus: setOrgStatus_, saveTexts: saveTexts_, saveRequired: saveRequired_, savePhases: savePhases_,
   exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_,
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
-  saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
+  saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, renameFile: renameFile_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
   presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
 };
@@ -330,7 +330,7 @@ function uploadCheck_(req, user) {
   if (!purpose) throw new Error('Bad purpose');
   const p = purpose === 'form' || purpose === 'excel' ? org__(req.org) : project_(req.ref);
   open_(p.org);
-  const name = String(req.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180);
+  const name = cleanName_(req.name);
   const kind = ((name.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
   if (!KINDS[kind] || req.mime !== KINDS[kind]) throw new Error('Only .docx, .pdf, .xlsx or .xls files');
   if (purpose !== 'form' && (purpose === 'excel' ? EXCEL.indexOf(kind) < 0 : EXCEL.indexOf(kind) >= 0)) throw new Error(purpose === 'excel' ? 'Only an Excel file (.xlsx or .xls) can go here' : 'Only .docx or .pdf files');
@@ -515,6 +515,23 @@ function saveMarked_(req, user) {
     if (pm[2] === 'pdf') { d.pdfOk = 'No'; d.pdfFile = req.file; } else { d.docxOk = 'No'; d.docxFile = req.file; }
     return savePrePitch_({ ref: pp.ref, data: d }, user);
   }
+  // v2.21: 'doc:<ref>:<id>' = a file in a card's Documents, edited: the edited file is added right after it as
+  // "<name> - edited.<ext>" (the original stays); the card's other answers stay as saved.
+  const dm = slot.match(/^doc:([^:]+):([\w-]{10,})$/);
+  if (dm) {
+    const dp = project_(dm[1]);
+    if (dp.org !== String(req.org || '')) throw new Error('Bad slot');
+    const dsh = tab_('PrePitch'); const dat = rowOf_(dsh, dp.ref);
+    const dw = preOut_((dat && rowAt_(dsh, dat)) || demoRow_('PrePitch', dp.ref) || {});
+    const i = dw.docs.map(function (f) { return f.id; }).indexOf(dm[2]);
+    if (i < 0) throw new Error('That document is no longer in this project’s Documents');
+    if (!req.file || !req.file.id) throw new Error('No file');
+    const orig = dw.docs[i].name; const ext = (orig.match(/\.[a-z0-9]+$/i) || [''])[0];
+    const kind = (String(req.file.name || '').match(/\.[a-z0-9]+$/i) || [''])[0];
+    const added = { id: req.file.id, name: cleanName_(orig.slice(0, orig.length - ext.length) + ' - edited' + (kind || ext)) };
+    const docs = dw.docs.slice(0, i + 1).concat([added], dw.docs.slice(i + 1).filter(function (f) { return f.id !== added.id; }));
+    return savePrePitch_({ ref: dp.ref, data: { approvedBudget: dw.approvedBudget, docxOk: dw.docxOk, docxFile: dw.docxFile, pdfOk: dw.pdfOk, pdfFile: dw.pdfFile, note: dw.note, docs: docs } }, user);
+  }
   const m = slot.match(/^noted:([^:]+)(?::(pdf|docx))?$/);
   if (!m) throw new Error('Bad slot');
   const p = project_(m[1]);
@@ -541,23 +558,27 @@ function carryToPitching_(req, user) {
   const p = kind === 'excel' ? org__(req.org) : project_(req.ref);
   open_(p.org);
   phaseOn_('pitching');
-  let src = null;
+  // The files that may be carried (v2.21: the page picks one of them by id, src; without src, the last one).
+  let list = [];
   if (kind === 'excel') {
     const f = orgPreOut_(orgPreRow_(p.org)).file;
-    if (f && /\.xlsx?$/i.test(f.name)) src = f;
+    if (f && /\.xlsx?$/i.test(f.name)) list = [f];
   } else {
     const sh = tab_('PrePitch'); const at = rowOf_(sh, p.ref);
     const pre = preOut_((at && rowAt_(sh, at)) || {});
     const own = kind === 'pdf' ? pre.pdfFile : pre.docxFile;
-    src = own && notedKind_(own.name) === kind ? own : pre.docs.filter(function (f) { return notedKind_(f.name) === kind; }).pop() || null;
+    list = [own].concat(pre.docs).filter(function (f) { return f && f.id && notedKind_(f.name) === kind; });
   }
-  if (!src) throw new Error('No saved Pre-pitch file of this kind to carry on');
+  const src = req.src ? list.filter(function (f) { return f.id === String(req.src); })[0] : list[list.length - 1];
+  if (!src) throw new Error(req.src ? 'That file is not a saved Pre-pitch file of this project' : 'No saved Pre-pitch file of this kind to carry on');
   const checked = file_(src, p.org, kind === 'excel' ? null : kind);
   const it = DriveApp.getFileById(checked.id);
   if (it.getSize() > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be carried on. Upload it in Pitching instead.');
   const folder = child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), p.org);
-  const copy = it.makeCopy((p.ref || p.org) + ' ' + (kind === 'excel' ? 'excel' : 'noted') + ' — ' + checked.name, folder);
-  const file = { id: copy.getId(), name: checked.name };
+  // v2.21: a name the site made earlier ("<ref> noted — …") loses that prefix, so prefixes don't pile up.
+  const name = cleanName_(checked.name.replace(/^[A-Z]{2}-[A-Z]{3}-\d+(?:-P\d+)? (?:noted|excel|feedback|docs|form) — /, ''));
+  const copy = it.makeCopy((p.ref || p.org) + ' ' + (kind === 'excel' ? 'excel' : 'noted') + ' — ' + name, folder);
+  const file = { id: copy.getId(), name: name };
   const slot = kind === 'excel' ? 'xl' : 'noted:' + p.ref + ':' + (kind === 'pdf' ? 'pdf' : 'docx');
   return Object.assign({ file: file, slot: slot }, saveMarked_({ org: p.org, slot: slot, file: file }, user));
 }
@@ -1853,7 +1874,59 @@ function file_(f, org, kind) {
   if (kind === 'word' ? [KINDS.docx, KINDS.doc].indexOf(it.getMimeType()) < 0 : kind && it.getMimeType() !== KINDS[kind]) {
     throw new Error(kind === 'word' ? 'Noted document must be .docx or .doc' : 'Feedback file must be .' + kind);
   }
-  return { id: id, name: String(f.name || it.getName()).slice(0, 180) };
+  const name = cleanName_(f.name || it.getName());
+  if (f.name) driveName_(it, name); // v2.21: a renamed (or tidied) file gets the same name in Drive
+  return { id: id, name: name };
+}
+// A file name as the site keeps it (v2.21): no characters Drive or Windows refuse, and no " (1)" a browser adds to a
+// second download of the same file ("report (2).docx" -> "report.docx").
+function cleanName_(v) {
+  let n = String(v || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+  for (let i = 0; i < 5 && /\s*\(\d{1,3}\)(\.[a-z0-9]+)$/i.test(n); i++) n = n.replace(/\s*\(\d{1,3}\)(\.[a-z0-9]+)$/i, '$1');
+  return n.slice(0, 180);
+}
+// Drive names are "<ref> <purpose> — <name>" (uploads) or "<ref> noted — <name>" (copies): only the part after the
+// first " — " follows the site's name; a file without that prefix takes the name as it is.
+function driveName_(it, name) {
+  const cur = it.getName(); const at = cur.indexOf(' — ');
+  const want = at >= 0 ? cur.slice(0, at + 3) + name : name;
+  if (want !== cur) it.setName(want);
+}
+// Rename (v2.21): a file chip's Rename button. The file must be in the organization's folder. Every saved cell of this
+// organization that lists it (Pre-pitch, Pitching, budget-form feedback, Correct Excel file) takes the new name, and so
+// does Drive. The extension stays. A file not saved in any card yet is renamed in Drive only (its card's Save writes
+// the name).
+function renameFile_(req, user) {
+  need_(user, 'Staff');
+  const o = org__(req.org);
+  open_(o.org);
+  const it = DriveApp.getFileById(String(file_({ id: req.id }, o.org).id));
+  const ext = (it.getName().match(/\.[a-z0-9]+$/i) || [''])[0];
+  const base = cleanName_(String(req.name || '').replace(/\.[a-z0-9]+$/i, '')).trim();
+  if (!base) throw new Error('Type a file name');
+  const name = cleanName_(base + ext);
+  const now = new Date();
+  let saved = 0;
+  ['PrePitch', 'Pitching', 'OrgPrePitch', 'OrgPitching'].forEach(function (tab) {
+    const sh = tab_(tab); const cols = TABS[tab];
+    tabRows_(tab).forEach(function (r0) {
+      if (r0['Org Ref'] !== o.org) return;
+      let hit = false;
+      const row = {};
+      cols.forEach(function (c) {
+        if (FILE_COLS.indexOf(c) >= 0) row[c] = files_(r0[c]).map(function (f) { if (f.id !== req.id) return f; hit = true; return { id: f.id, name: name }; });
+        else row[c] = r0[c];
+      });
+      if (!hit) return;
+      saveRow_(sh, cols, row, rowOf_(sh, r0[cols[0]]));
+      const log = tab.indexOf('PrePitch') >= 0 ? 'PrePitch_Log' : 'Pitching_Log';
+      tab_(log).appendRow([now, user.email, tab.indexOf('Org') === 0 ? '' : r0['Project Ref'], o.org, 'File renamed', '', name]);
+      saved++;
+    });
+  });
+  driveName_(it, name);
+  if (saved) bump_();
+  return { id: req.id, name: name, saved: saved };
 }
 // Noted documents (v2.15): 'word' (.docx / .doc) or 'pdf' by the file name, '' for anything else.
 function notedKind_(name) {
@@ -2425,6 +2498,7 @@ function slotFile_(org, slot) {
   const one = function (f, o) { return { id: f ? f.id : '', at: o ? o.at : '', by: o ? o.by : '' }; };
   if (slot === 'xl') { const o = orgPitchOut_(orgPitchRow_(org)); return one(o && o.file, o); }
   if (slot === 'form') { const o = orgPreOut_(orgPreRow_(org)); return one(o.file, o.file ? o : null); }
+  if (/^doc:/.test(slot)) return { id: '', adds: true }; // v2.21: an edited document is added, never replaces
   let m = slot.match(/^pre:(.+):(pdf|docx)$/);
   if (m) {
     const r = feedbackRows_('PrePitch').filter(function (x) { return x['Project Ref'] === m[1]; })[0];

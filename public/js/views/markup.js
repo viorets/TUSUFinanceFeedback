@@ -43,10 +43,10 @@ let st = null; // { org, id, kind, slot, name, ed (PDF editor), office (Word/Exc
 // site clears st.unsent. Refreshing or closing the tab then asks first (app.js); the site's leave window names the file.
 export const isDirty = () => !!st && (!!st.unsent || !!st.ed?.isDirty() || !!st.office?.isDirty());
 export const unsaved = () => (isDirty() ? [{ ref: slotCode(), name: st.name, files: [] }] : []);
-const slotCode = () => String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1] || st.org;
+const slotCode = () => String(st.slot).match(/^(?:pre|noted|doc):([^:]+)/)?.[1] || st.org;
 // Every slot is saved into its card by Save: Pitching (v2.16) and, since v2.21, Pre-pitch (a card's .docx / PDF
 // feedback file, the budget-form feedback file).
-const inCard = () => /^(xl|noted:|pre:)|^form$/.test(st.slot);
+const inCard = () => /^(xl|noted:|pre:|doc:)|^form$/.test(st.slot);
 const isPitch = () => /^(xl|noted:)/.test(st.slot);
 const orgHref = () => `#/org/${encodeURIComponent(st.org)}/${isPitch() ? 'pitching' : 'prepitch'}`;
 
@@ -56,6 +56,9 @@ function target(slot, org) {
   if (slot === 'xl') return { org, purpose: 'excel', only: 'excel' };
   let m = String(slot).match(/^pre:(.+):(pdf|docx)$/);
   if (m) return { ref: m[1], purpose: 'feedback', only: m[2] };
+  // v2.21: a card's Documents file, edited (saved as an extra document, uploaded like one).
+  m = String(slot).match(/^doc:([^:]+):/);
+  if (m) return { ref: m[1], purpose: 'docs' };
   // Noted documents (v2.15): the Word slot or the PDF slot; 'noted:<ref>' = a link from before v2.15 (adds a file).
   m = String(slot).match(/^noted:([^:]+)(?::(pdf|docx))?$/);
   if (m) return { ref: m[1], purpose: 'noted', ...(m[2] ? { only: m[2] === 'pdf' ? 'pdf' : 'word' } : {}) };
@@ -107,7 +110,7 @@ const CARD = () => tr('Card data', 'ข้อมูลในการ์ด');
 
 function cardData(el, d) {
   if (!el || !d || !st) return;
-  const ref = String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1];
+  const ref = String(st.slot).match(/^(?:pre|noted|doc):([^:]+)/)?.[1];
   const parts = (ref
     ? [hasPre(d.pre?.[ref]) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), preRows(d.pre[ref])],
       hasPitch(d.pitch?.[ref]) && [tr('Pitching', 'การนำเสนอ'), pitchRows(d.pitch[ref], (e) => st.ctx.nameOf(e) || e)]]
@@ -318,7 +321,7 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
 function keepCard({ pitch, orgPitch, pre, orgPre }) {
   forget('org'); forget('dashboard');
   const body = { ref: st.org }; const d = peek('org', body); if (!d) return;
-  const ref = String(st.slot).match(/^(?:noted|pre):([^:]+)/)?.[1];
+  const ref = String(st.slot).match(/^(?:noted|pre|doc):([^:]+)/)?.[1];
   if (pitch && ref && d.pitch) d.pitch[ref] = pitch;
   if (orgPitch) d.orgPitch = orgPitch;
   if (pre && ref && d.pre) d.pre[ref] = pre;

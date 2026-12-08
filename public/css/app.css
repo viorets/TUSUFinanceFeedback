@@ -160,6 +160,14 @@ input[inputmode=decimal] { max-width: 240px; text-align: right; font-variant-num
 .btn.danger { color: var(--red); }
 .btn.plain { background: none; border-color: transparent; padding: 6px 8px; min-height: 0; color: var(--mid); }
 .btn.lg { padding: 13px 28px; font-size: 17px; }
+/* Carry on to Pitching (v2.21, js/carry.js): a tinted button with a dashed edge, so it reads as "move this file on". */
+.btn.carry { background: var(--ice); border: 1.5px dashed var(--mid); color: var(--teal); font-weight: 600; }
+.btn.carry:hover { background: var(--pale); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.carry { color: var(--mid); } }
+:root[data-theme="dark"] .btn.carry { color: var(--mid); }
+.btn.carry svg { flex: none; }
+.carry-row:empty { display: none; } .carry-row { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.carry-pick { display: grid; gap: 10px; margin: 10px 0 4px; } .carry-pick .check { align-items: flex-start; overflow-wrap: anywhere; }
 .btn:disabled, .btn[aria-disabled=true] { opacity: .4; cursor: default; background: var(--bg2); }
 /* v2.9: a disabled main button stays cyan, only faded (it was white). */
 .btn.primary:disabled, .btn.primary[aria-disabled=true] { background: var(--teal); border-color: var(--teal); color: #fff; }
@@ -254,6 +262,8 @@ input[inputmode=decimal] { max-width: 240px; text-align: right; font-variant-num
 .noted-row .upl { margin-top: 4px; }
 .fchip { display: inline-flex; gap: 6px; align-items: center; padding: 5px 6px 5px 12px; border-radius: 980px; background: var(--bg2); border: 1px solid var(--pale); font-size: 14px; max-width: 100%; }
 .fchip a:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Rename window (v2.21, js/rename.js): the name, then its extension, which can't change. */
+.rename-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; } .rename-row input { flex: 1; min-width: 0; }
 .check { display: inline-flex; gap: 8px; align-items: center; margin-left: 16px; font-size: 15px; cursor: pointer; }
 .check input { accent-color: var(--teal); width: 18px; height: 18px; }
 
