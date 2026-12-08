@@ -138,6 +138,8 @@
 
 /* Edit text (v3): the original paragraph is covered with the page's own colour while it is being replaced. */
 .mk-cover { position: absolute; pointer-events: none; }
+/* Edit text, clicked but not changed yet (v2.21): the page's own words show through; only the caret is drawn. */
+.mk-box.mk-untouched, .mk-box.mk-untouched * { color: transparent !important; background: transparent !important; text-decoration-color: transparent !important; }
 .mk[data-tool="edit"] .mk-page { cursor: text; }
 .mk-box.mk-over { outline: 2px dashed #d97706; outline-offset: 2px; }
 /* Edit text caution: a line in the tool bar while the tool is on (no pop-up). */

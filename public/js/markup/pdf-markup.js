@@ -442,7 +442,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   // text: x, y, text, runs, color, size, font; image (Stamp and sign): x, y, w, h, src (a data URL); form: values.
   const uid = () => Math.random().toString(36).slice(2, 10);
   const snapshot = () => { st.undo.push(JSON.stringify(st.marks)); if (st.undo.length > 100) st.undo.shift(); st.redo = []; };
-  const changed = () => { st.dirty = true; onDraft(st.marks); paint(); };
+  const changed = () => { st.dirty = true; onDraft(st.marks.filter((m) => !m.cover?.untouched)); paint(); };
   const selMark = () => st.marks.find((x) => x.id === st.sel);
   const editingBox = () => root.querySelector('.mk-box.editing');
   const editingTable = () => root.querySelector('.mk-table.editing');
@@ -477,6 +477,11 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     if (m.type === 'image') g.append(svgEl('image', { href: m.src, x: m.x, y: m.y, width: m.w, height: m.h, preserveAspectRatio: 'none' }));
     if (m.type === 'highlight') m.rects.forEach(([x, y, w, h]) => g.append(svgEl('rect', { x, y, width: w, height: h, fill: m.color || HIGHLIGHT, 'fill-opacity': m.opacity ?? HL_OPACITY, class: 'mk-hl' })));
   }
+  function coverEl(m, p) {
+    const c = document.createElement('div'); c.className = 'mk-cover'; const [x, y, w, h] = m.cover.box;
+    c.style.cssText = `left:${x * p.scale}px;top:${y * p.scale}px;width:${w * p.scale}px;height:${h * p.scale}px;background:${m.cover.bg}`;
+    return c;
+  }
   function paint() {
     syncPages();
     pages.forEach((p, i) => {
@@ -489,13 +494,12 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
           runsOf(m).forEach((r) => b.append(runNode(r)));
           b.style.cssText = `left:${m.x * p.scale}px;top:${m.y * p.scale}px;color:${m.color};font-size:${m.size * p.scale}px;font-family:${fontStack(fontOf(m))};line-height:${m.lh || TEXT.lineHeight}`
             + (m.wrap ? `;width:${m.wrap * p.scale}px;white-space:pre-wrap` : '') + (m.align ? `;text-align:${m.align}` : '');
-          if (m.cover) { // an edited paragraph: the original is hidden under the page's own background colour
-            const c = document.createElement('div'); c.className = 'mk-cover'; const [x, y, w, h] = m.cover.box;
-            c.style.cssText = `left:${x * p.scale}px;top:${y * p.scale}px;width:${w * p.scale}px;height:${h * p.scale}px;background:${m.cover.bg}`;
-            p.boxes.append(c);
-          }
+          // An edited paragraph: the original is hidden under the page's own background colour. v2.21: not while the
+          // paragraph is untouched (just clicked): the page shows as it is, the box's text is invisible, the caret is not.
+          if (m.cover && !m.cover.untouched) p.boxes.append(coverEl(m, p));
+          if (m.cover?.untouched) { b.classList.add('mk-untouched'); b.style.caretColor = m.color; }
           p.boxes.append(b);
-          if (m.cover) { // a PDF cannot move the text below down: say so when the edit needs more room than it had
+          if (m.cover && !m.cover.untouched) { // a PDF cannot move the text below down: say so when the edit needs more room than it had
             const over = b.offsetHeight > (m.cover.box[3] + m.size * 0.6) * p.scale;
             b.classList.toggle('mk-over', over); b.title = over ? 'Longer than the original: it may overlap the text below' : '';
           }
@@ -1227,12 +1231,20 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     b.oninput = (e) => { if (e.inputType === 'insertText' && e.data === '>') arrowize(); updateFmt(); caretInView(); };
     // Markup (Edit text): what is typed into a paragraph of the PDF takes your text colour; Edit keeps the paragraph's
     b.onbeforeinput = (e) => {
+      if (m.cover?.untouched && !/^history/.test(e.inputType)) { // v2.21: the first change shows the edit
+        delete m.cover.untouched; b.classList.remove('mk-untouched'); b.style.caretColor = '';
+        b.before(coverEl(m, pages[m.page])); st.dirty = true; onDraft(st.marks.filter((x) => !x.cover?.untouched));
+      }
       if (!m.cover || !st.markup || !/^insert(Text|CompositionText|FromPaste|ReplacementText)$/.test(e.inputType)) return;
       if (getSelection().isCollapsed) exec('foreColor', st.textColor);
     };
     b.onblur = () => {
       pagesEl.style.paddingBottom = '';
       b.onblur = null; b.classList.remove('editing'); b.contentEditable = 'false';
+      if (m.cover?.untouched) { // v2.21: clicked but not changed: the paragraph stays the PDF's own, no undo step
+        st.marks = st.marks.filter((x) => x.id !== id); if (st.sel === id) st.sel = null;
+        st.undo.pop(); paint(); refreshBar(); return;
+      }
       m.runs = readRuns(b); m.text = m.runs.map((x) => x.t).join('');
       if (!m.text.trim() && !m.cover) { st.marks = st.marks.filter((x) => x.id !== id); if (st.sel === id) st.sel = null; } // an emptied box goes (an emptied edit deletes the paragraph)
       changed();
@@ -1250,21 +1262,35 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const n = pages.indexOf(p); const key = `${n}:${u.box.map((v) => v.toFixed(1)).join(',')}`;
     const had = st.marks.find((m) => m.cover?.key === key);
     if (had) { st.sel = had.id; paint(); editBox(p, had.id); return; }
-    const font = u.fam ? siteFont(u.fam) : 'Sarabun'; await loadFonts([font]); // OCR text has no font name
+    const font = editFont(u); await loadFonts([font]); // OCR text has no font name
     const { ink, bg } = sampleColours(p, u.box);
-    const c = document.createElement('canvas').getContext('2d'); c.font = `${u.size}px ${fontStack(font)}`;
-    const mt = c.measureText('Hg'); const asc = mt.fontBoundingBoxAscent ?? u.size * 0.8; const desc = mt.fontBoundingBoxDescent ?? u.size * 0.25;
-    const lh = u.lines > 1 ? u.lh : TEXT.lineHeight;
+    const c = document.createElement('canvas').getContext('2d');
+    // v2.21: the site font is sized so the paragraph keeps its width (TH Sarabun New at the PDF's 11 pt looked much
+    // smaller than the original). Lines' widths in the PDF against the same text measured in the site font.
+    c.font = `${u.size}px ${fontStack(font)}`;
+    const had0 = u.rects.reduce((a, [x0, , x1]) => a + Math.max(0, x1 - x0), 0); const own = c.measureText(String(u.text || '').replace(/\s*\n\s*/g, '')).width;
+    const k = had0 > 0 && own > 0 ? Math.min(1.6, Math.max(0.75, had0 / own)) : 1;
+    const size = Math.round(u.size * k * 2) / 2;
+    c.font = `${size}px ${fontStack(font)}`;
+    const mt = c.measureText('Hg'); const asc = mt.fontBoundingBoxAscent ?? size * 0.8; const desc = mt.fontBoundingBoxDescent ?? size * 0.25;
+    const lh = u.lines > 1 ? u.lh * u.size / size : TEXT.lineHeight; // the same line pitch as the PDF's
     snapshot();
     const m = {
-      id: uid(), page: n, type: 'text', x: u.align ? u.col[0] : u.box[0] + 1, y: u.first - ((lh * u.size - asc - desc) / 2 + asc), align: u.align,
-      runs: u.runs.map((r) => ({ t: r.t, ...(r.b ? { b: 1 } : {}), ...(r.i ? { i: 1 } : {}) })), text: u.text, color: ink, size: u.size, font, lh,
+      id: uid(), page: n, type: 'text', x: u.align ? u.col[0] : u.box[0] + 1, y: u.first - ((lh * size - asc - desc) / 2 + asc), align: u.align,
+      runs: u.runs.map((r) => ({ t: r.t, ...(r.b ? { b: 1 } : {}), ...(r.i ? { i: 1 } : {}) })), text: u.text, color: ink, size, font, lh,
       // wrap width: a paragraph keeps its own width; one line may run to the page's text margin; centred text
       // stays centred in the page's text column; right-aligned text keeps its own right edge
       wrap: u.align === 'right' ? u.box[0] + u.box[2] - 1 - u.col[0] : u.align ? u.col[1] - u.col[0] : u.lines > 1 ? u.box[2] + u.size * 0.3 : Math.max(u.box[2], u.col[1] - u.box[0]) + u.size * 0.3,
-      cover: { key, box: u.box, bg, scan: !!p.scanned, rects: u.rects.map(([x0, y0, x1, y1]) => [x0 - u.size * 0.8, y0, x1, y1]) },
+      cover: { key, box: u.box, bg, scan: !!p.scanned, rects: u.rects.map(([x0, y0, x1, y1]) => [x0 - u.size * 0.8, y0, x1, y1]), untouched: true },
     };
-    st.marks.push(m); st.sel = m.id; changed(); editBox(p, m.id, true);
+    st.marks.push(m); st.sel = m.id; paint(); refreshBar(); editBox(p, m.id, true); // v2.21: nothing changed yet (untouched)
+  }
+  // The site font for an edited paragraph (v2.21): Thai in a sans font (Tahoma, Arial, Leelawadee, Noto Sans and the
+  // like, as Google Docs and Word export) takes Noto Sans Thai, which looks like them; the rest as siteFont picks.
+  function editFont(u) {
+    if (!u.fam) return 'Sarabun';
+    if (/[\u0E00-\u0E7F]/.test(u.text || '') && /tahoma|arial|helvetica|leelawadee|segoe|noto ?sans|unicode|microsoft ?sans|kanit|prompt|verdana|calibri/i.test(u.fam)) return 'Noto Sans Thai';
+    return siteFont(u.fam);
   }
   // The page's paragraphs (no OCR on this site: a scanned page has none, and is said so).
   async function pageText(p) {
@@ -1410,7 +1436,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const imageOf = (src) => { if (!imgs.has(src)) { const b = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0)); imgs.set(src, /^data:image\/jpe?g/.test(src) ? out.embedJpg(b) : out.embedPng(b)); } return imgs.get(src); };
     // Edited paragraphs: their old text is removed from the page (search and copy no longer find it); where it cannot
     // be removed, it is covered with the page's background colour. The old streams are dropped before saving.
-    const edits = st.marks.filter((m) => m.type === 'text' && m.cover); let covered = 0;
+    const edits = st.marks.filter((m) => m.type === 'text' && m.cover && !m.cover.untouched); let covered = 0;
     const { removeText, dropUnused } = edits.length ? await import('./pdf-redact.js') : {};
     for (const n of [...new Set(edits.map((m) => m.page))]) {
       const mine = edits.filter((m) => m.page === n); const areas = mine.flatMap((m) => m.cover.rects);
@@ -1631,7 +1657,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     hit[0].scrollIntoView({ block: 'center', behavior: 'auto' });
     setTimeout(() => hit.forEach((sp) => sp.classList.remove('mk-hit')), 4000);
   }
-  return { marks: () => structuredClone(st.marks), isDirty: () => st.dirty, clean: () => { st.dirty = false; }, exportPdf, exportImage, exportImagePdf, kind, notes: () => exportNotes, name, doc, goTo, formFields: new Set(fields.map((f) => f.name)).size, formLeftOut: { sign: leftOut.sign.size, calc: leftOut.calc.size } };
+  return { marks: () => structuredClone(st.marks.filter((m) => !m.cover?.untouched)), isDirty: () => st.dirty, clean: () => { st.dirty = false; }, exportPdf, exportImage, exportImagePdf, kind, notes: () => exportNotes, name, doc, goTo, formFields: new Set(fields.map((f) => f.name)).size, formLeftOut: { sign: leftOut.sign.size, calc: leftOut.calc.size } };
 }
 
 // A text box drawn by the browser at 4x (so Thai vowels and tone marks are placed correctly), as PNG bytes, its size
