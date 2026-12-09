@@ -2,11 +2,16 @@
 
 Merged into `main` on 9 Dec 2026 from branch `feature/v2.21-editors-carry` (18 commits, 36 files).
 
-**Status:** merged locally only. Not pushed to GitHub, not tagged, not live.
+**Status:** live since 9 Dec 2026 (tag `v2.21`, Apps Script @50, Firebase hosting from `main`).
 
-- **Live site and server:** unchanged (Apps Script @45, v2.20).
-- **Test server:** Apps Script test deployment @49.
-- **Test site:** https://tusu-budget-pitching-feedback--v221-test-cauyqvdy.web.app (until 16 Dec 2026).
+- **v2.21.1 (pending deploy):** committed locally in `apps-script/Code.gs`, not yet pushed or deployed.
+- **Test server:** Apps Script test deployment @49 (to be removed).
+- **Test site:** https://tusu-budget-pitching-feedback--v221-test-cauyqvdy.web.app (to be removed; expires 16 Dec 2026).
+
+## v2.21.1: data integrity fix
+
+- **Rename a file:** the server used to rewrite the whole sheet row from cached data, without the script lock. This could turn date cells (such as Updated At) into text, or overwrite an edit made at the same moment. Now it reads the row fresh under the lock and writes only the file cell and its JSON twin.
+- **Check of the live Sheet (9 Dec 2026):** no "File renamed" entries in PrePitch_Log or Pitching_Log. All Updated At cells are still real dates. File cells match their JSON twins. No repair needed.
 
 ## Pre-pitch and Pitching cards
 

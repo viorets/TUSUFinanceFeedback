@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.21';
+const CODE_VERSION = 'v2.21.1';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -1929,21 +1929,33 @@ function renameFile_(req, user) {
   const name = cleanName_(base + ext);
   const now = new Date();
   let saved = 0;
-  ['PrePitch', 'Pitching', 'OrgPrePitch', 'OrgPitching'].forEach(function (tab) {
-    const sh = tab_(tab); const cols = TABS[tab];
-    tabRows_(tab).forEach(function (r0) {
-      if (r0['Org Ref'] !== o.org) return;
-      let hit = false;
-      const row = {};
-      cols.forEach(function (c) {
-        if (FILE_COLS.indexOf(c) >= 0) row[c] = files_(r0[c]).map(function (f) { if (f.id !== req.id) return f; hit = true; return { id: f.id, name: name }; });
-        else row[c] = r0[c];
+  // v2.21.1 (data integrity): only the file cells that list this file change (the cell and its hidden twin), read fresh
+  // from the sheet under the lock. Before, the whole row was written back from the cached copy, which turned date cells
+  // into text and could undo a card saved at the same moment.
+  locked_(function () {
+    ['PrePitch', 'Pitching', 'OrgPrePitch', 'OrgPitching'].forEach(function (tab) {
+      const sh = tab_(tab); const n = sh.getLastRow() - 1; if (n < 1) return;
+      const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+      const orgCol = head.indexOf('Org Ref'); if (orgCol < 0) return;
+      const orgs = sh.getRange(2, orgCol + 1, n, 1).getValues();
+      orgs.forEach(function (v, k) {
+        if (v[0] !== o.org) return;
+        const at = k + 2; const r0 = rowAt_(sh, at); if (!r0) return;
+        let hit = false;
+        FILE_COLS.forEach(function (c) {
+          const ci = head.indexOf(c); if (ci < 0) return;
+          let touched = false;
+          const list = files_(r0[c]).map(function (f) { if (f.id !== req.id) return f; touched = true; return { id: f.id, name: name }; });
+          if (!touched) return;
+          hit = true;
+          sh.getRange(at, ci + 1).setRichTextValue(filesOut_(list));
+          const ti = head.indexOf(c + TWIN); if (ti >= 0) sh.getRange(at, ti + 1).setValue(JSON.stringify(list));
+        });
+        if (!hit) return;
+        const log = tab.indexOf('PrePitch') >= 0 ? 'PrePitch_Log' : 'Pitching_Log';
+        tab_(log).appendRow([now, user.email, tab.indexOf('Org') === 0 ? '' : r0['Project Ref'], o.org, 'File renamed', '', name]);
+        saved++;
       });
-      if (!hit) return;
-      saveRow_(sh, cols, row, rowOf_(sh, r0[cols[0]]));
-      const log = tab.indexOf('PrePitch') >= 0 ? 'PrePitch_Log' : 'Pitching_Log';
-      tab_(log).appendRow([now, user.email, tab.indexOf('Org') === 0 ? '' : r0['Project Ref'], o.org, 'File renamed', '', name]);
-      saved++;
     });
   });
   driveName_(it, name);
