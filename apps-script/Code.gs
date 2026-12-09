@@ -735,10 +735,19 @@ function allocated_() {
 // back to the v2.12 key "Markup Text Size". Keep MARKUP_FONTS in step with public/js/markup-fonts.js.
 const MARKUP_FONTS = ['LINE Seed Sans TH', 'TH Sarabun New', 'TH SarabunPSK', 'Angsana New'];
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-function markupDefaults_() {
+// v2.21: word { same, size, textColor, shapeColor, font }: the Word editor's own defaults; same (the default) = the
+// PDF editor's. markupDefaults_('docx') gives the set the Word editor uses.
+function markupDefaults_(kind) {
   const get = function (k) { const r = settings_().filter(function (x) { return x['Key'] === k; })[0]; return r ? r['Value'] : ''; };
   const v = parse_(String(get('Markup Defaults'))) || {};
   const size = Number(v.size != null ? v.size : get('Markup Text Size'));
+  const pdf = cleanDefaults_(v, size);
+  const w = v.word || {};
+  const word = w.same === false ? cleanDefaults_(w, Number(w.size)) : pdf;
+  if (kind === 'docx') return word;
+  return Object.assign({}, pdf, { word: Object.assign({ same: w.same !== false }, word) });
+}
+function cleanDefaults_(v, size) {
   return {
     size: size >= 6 && size <= 72 ? size : 11,
     textColor: HEX_COLOR.test(v.textColor) ? v.textColor : '#990000',
@@ -746,16 +755,22 @@ function markupDefaults_() {
     font: MARKUP_FONTS.indexOf(v.font) >= 0 ? v.font : MARKUP_FONTS[0],
   };
 }
-function saveMarkupDefaults_(req, user) {
-  need_(user, 'Chief');
-  const v = req.defaults || {};
+function checkDefaults_(v) {
   const size = Math.round(Number(v.size));
   if (!(size >= 6 && size <= 72)) throw new Error('Text size must be 6 to 72 pt');
   if (!HEX_COLOR.test(v.textColor) || !HEX_COLOR.test(v.shapeColor)) throw new Error('Bad colour');
   if (MARKUP_FONTS.indexOf(v.font) < 0) throw new Error('Unknown font');
-  const out = { size: size, textColor: v.textColor.toLowerCase(), shapeColor: v.shapeColor.toLowerCase(), font: v.font };
+  return { size: size, textColor: v.textColor.toLowerCase(), shapeColor: v.shapeColor.toLowerCase(), font: v.font };
+}
+function saveMarkupDefaults_(req, user) {
+  need_(user, 'Chief');
+  const out = checkDefaults_(req.defaults || {});
+  const old = markupDefaults_().word;
+  const w = req.word || old; // an older page sends no word part: it stays as it was
+  out.word = w.same === false ? Object.assign({ same: false }, checkDefaults_(w)) : { same: true };
   setSetting_('Markup Defaults', JSON.stringify(out), user);
-  return { markup: out };
+  const pdf = { size: out.size, textColor: out.textColor, shapeColor: out.shapeColor, font: out.font };
+  return { markup: Object.assign({}, pdf, { word: out.word.same ? Object.assign({ same: true }, pdf) : out.word }) };
 }
 
 // Allocated budget (กรอบงบประมาณ): Admins and Chiefs. Empty = not set.
@@ -2295,7 +2310,7 @@ function markupOpen_(req, user) {
     if (size > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be edited here. Open it in Drive instead.');
     out.data = Utilities.base64Encode(m.file.getBlob().getBytes());
     if (m.kind === 'pdf') out.draft = draftOf_(child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), org), req.id).draft;
-    if (m.kind === 'pdf' || m.kind === 'docx') out.defaults = markupDefaults_(); // v2.21: Word gets the admin's text defaults too
+    if (m.kind === 'pdf' || m.kind === 'docx') out.defaults = markupDefaults_(m.kind); // v2.21: Word gets its own (or the PDF editor's) defaults
   }
   return out;
 }

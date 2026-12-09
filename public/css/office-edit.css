@@ -9,7 +9,7 @@
 /* Excel: css/tools-xlsx.css (the Finance Team Tools Excel editor, v2.19). */
 
 /* Word page: white page on grey, the document's own margins; paragraphs keep spaces and tabs. */
-.de-doc { background: #e9edf0; padding: 24px; }
+.de-doc { background: #e9edf0; padding: 24px; overflow-anchor: none; } /* v2.21: page layout moves text; the view must not follow it */
 .de-page { margin: 0 auto; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .15); box-sizing: border-box; color: #000; line-height: 1.2; tab-size: 4; overflow-wrap: break-word; }
 .de-p { position: relative; white-space: pre-wrap; min-height: 1.2em; outline: none; border-radius: 2px; }
 .de-p:hover { background-color: rgba(43, 171, 194, .08); }

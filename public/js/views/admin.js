@@ -116,6 +116,8 @@ function draw(page, ctx, d) {
   // PDF editor (v2.12 size, v2.13 colours and font): defaults of new text boxes and shapes; each person can still
   // change them in the editor.
   const mk = { size: 11, textColor: '#990000', shapeColor: '#990000', font: FONTS[0], ...(d.markup || {}) };
+  // Word editor (v2.21): its own defaults, or the PDF editor's while "Same as PDF editor" is ticked
+  const wd = { same: true, ...mk, ...(d.markup?.word || {}) }; if (wd.same) Object.assign(wd, { size: mk.size, textColor: mk.textColor, shapeColor: mk.shapeColor, font: mk.font });
   const sizePart = `${title('pen', tr('PDF editor', 'เครื่องมือแก้ไข PDF'))}
     <div class="group" id="markup">
       <div class="row"><span class="grow">${tr('Default text box size', 'ขนาดกล่องข้อความเริ่มต้น')}</span>
@@ -124,7 +126,17 @@ function draw(page, ctx, d) {
       <div class="row"><span class="grow">${tr('Default shape colour (draw, line, arrow, rectangle)', 'สีรูปร่างเริ่มต้น (วาด เส้น ลูกศร สี่เหลี่ยม)')}</span><input type="color" id="mkShape" value="${esc(mk.shapeColor)}" aria-label="${esc(tr('Default shape colour', 'สีรูปร่างเริ่มต้น'))}"></div>
       <div class="row"><span class="grow">${tr('Default font', 'แบบอักษรเริ่มต้น')}</span><select id="mkFont" aria-label="${esc(tr('Default font', 'แบบอักษรเริ่มต้น'))}">${FONTS.map((f) => `<option ${f === mk.font ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
       <div class="table-actions"><span class="grow"></span><button class="btn primary" id="saveMarkup">${tr('Save', 'บันทึก')}</button></div></div>
-    <p class="foot">${tr('New text boxes in the PDF editor start at this size (6–72 pt), colour and font; new shapes start at the shape colour. Staff can still change any text box or shape. Admins and Chiefs can change these.', 'กล่องข้อความใหม่ในเครื่องมือแก้ไข PDF จะเริ่มที่ขนาด (6–72 pt) สี และแบบอักษรนี้ รูปร่างใหม่จะเริ่มที่สีรูปร่าง เจ้าหน้าที่ยังปรับแต่ละกล่องหรือรูปร่างได้ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
+    <p class="foot">${tr('New text boxes in the PDF editor start at this size (6–72 pt), colour and font; new shapes start at the shape colour. Staff can still change any text box or shape. Admins and Chiefs can change these.', 'กล่องข้อความใหม่ในเครื่องมือแก้ไข PDF จะเริ่มที่ขนาด (6–72 pt) สี และแบบอักษรนี้ รูปร่างใหม่จะเริ่มที่สีรูปร่าง เจ้าหน้าที่ยังปรับแต่ละกล่องหรือรูปร่างได้ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>
+    ${title('pen', tr('Word editor', 'เครื่องมือแก้ไข Word'))}
+    <div class="group" id="wordDefaults">
+      <label class="row phase-row"><span class="grow">${tr('Same as PDF editor', 'เหมือนเครื่องมือแก้ไข PDF')}</span><input type="checkbox" id="wdSame" ${wd.same ? 'checked' : ''} aria-label="${esc(tr('Same as PDF editor', 'เหมือนเครื่องมือแก้ไข PDF'))}"></label>
+      <div class="row"><span class="grow">${tr('Default text size', 'ขนาดข้อความเริ่มต้น')}</span>
+        <input type="number" id="wdSize" min="6" max="72" step="1" value="${esc(wd.size)}" aria-label="${esc(tr('Default text size (pt)', 'ขนาดข้อความเริ่มต้น (pt)'))}"><span class="muted">pt</span></div>
+      <div class="row"><span class="grow">${tr('Default text colour', 'สีข้อความเริ่มต้น')}</span><input type="color" id="wdText" value="${esc(wd.textColor)}" aria-label="${esc(tr('Default text colour', 'สีข้อความเริ่มต้น'))}"></div>
+      <div class="row"><span class="grow">${tr('Default shape colour (line, arrow, text box border)', 'สีรูปร่างเริ่มต้น (เส้น ลูกศร ขอบกล่องข้อความ)')}</span><input type="color" id="wdShape" value="${esc(wd.shapeColor)}" aria-label="${esc(tr('Default shape colour', 'สีรูปร่างเริ่มต้น'))}"></div>
+      <div class="row"><span class="grow">${tr('Default font', 'แบบอักษรเริ่มต้น')}</span><select id="wdFont" aria-label="${esc(tr('Default font', 'แบบอักษรเริ่มต้น'))}">${FONTS.map((f) => `<option ${f === wd.font ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
+      <div class="table-actions"><span class="grow"></span><button class="btn primary" id="saveWord">${tr('Save', 'บันทึก')}</button></div></div>
+    <p class="foot">${tr('Typed text (Markup), new text boxes and Apply default style in the Word editor use these. Ticked: the PDF editor\'s values, also after they change. Admins and Chiefs can change these.', 'ข้อความที่พิมพ์ (มาร์กอัป) กล่องข้อความใหม่ และ "ใช้รูปแบบมาตรฐาน" ในเครื่องมือแก้ไข Word ใช้ค่าเหล่านี้ ถ้าติ๊ก: ใช้ค่าของเครื่องมือแก้ไข PDF และตามค่าใหม่เมื่อเปลี่ยน ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
 
   const allocPart = `${title('chart', tr('Allocated budget', 'กรอบงบประมาณ'))}
     <div class="group alloc"><span class="muted">฿</span><input type="text" inputmode="decimal" id="alloc" value="${esc(moneyBox(d.allocated))}" placeholder="0.00" aria-label="${esc(tr('Allocated budget', 'กรอบงบประมาณ'))}">
@@ -204,20 +216,33 @@ function draw(page, ctx, d) {
     phaseState();
   };
 
-  $('#saveMarkup', page).onclick = async (e) => {
+  // PDF and Word editor defaults are saved together (one Settings row); each section's Save sends both.
+  const wdIds = ['wdSize', 'wdText', 'wdShape', 'wdFont'];
+  const wdState = () => { // ticked: the Word boxes show the PDF editor's values and can't be changed
+    const same = $('#wdSame', page).checked;
+    if (same) { $('#wdSize', page).value = $('#mkSize', page).value; $('#wdText', page).value = $('#mkText', page).value; $('#wdShape', page).value = $('#mkShape', page).value; $('#wdFont', page).value = $('#mkFont', page).value; }
+    wdIds.forEach((id) => { $(`#${id}`, page).disabled = same; });
+  };
+  wdState(); $('#wdSame', page).onchange = wdState;
+  ['mkSize', 'mkText', 'mkShape', 'mkFont'].forEach((id) => $(`#${id}`, page).addEventListener('input', wdState));
+  const saveDefaults = async (e, said) => {
     e.target.disabled = true;
     try {
       const v = { size: $('#mkSize', page).value, textColor: $('#mkText', page).value, shapeColor: $('#mkShape', page).value, font: $('#mkFont', page).value };
-      const out = await saving(() => call('saveMarkupDefaults', { defaults: v }));
+      const word = $('#wdSame', page).checked ? { same: true } : { same: false, size: $('#wdSize', page).value, textColor: $('#wdText', page).value, shapeColor: $('#wdShape', page).value, font: $('#wdFont', page).value };
+      const out = await saving(() => call('saveMarkupDefaults', { defaults: v, word }));
       $('#mkSize', page).value = out.markup.size;
+      if (out.markup.word && !out.markup.word.same) $('#wdSize', page).value = out.markup.word.size;
       d.markup = out.markup;
       remember('admin', {}, d); forget('admin');
-      toast(tr('PDF editor defaults saved', 'บันทึกค่าเริ่มต้นของเครื่องมือแก้ไข PDF แล้ว'));
+      toast(said);
     } catch (err) {
       await errorBox(err.message);
     }
     e.target.disabled = false;
   };
+  $('#saveMarkup', page).onclick = (e) => saveDefaults(e, tr('PDF editor defaults saved', 'บันทึกค่าเริ่มต้นของเครื่องมือแก้ไข PDF แล้ว'));
+  $('#saveWord', page).onclick = (e) => saveDefaults(e, tr('Word editor defaults saved', 'บันทึกค่าเริ่มต้นของเครื่องมือแก้ไข Word แล้ว'));
 
   // Round codes: Save stays off until something changes. Saving changes what every tab reads, so all reads go.
   if (st.rounds) {

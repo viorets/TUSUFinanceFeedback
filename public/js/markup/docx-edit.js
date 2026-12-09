@@ -735,6 +735,13 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   fitWidth();
   new ResizeObserver(fitWidth).observe(scroller);
   const textOf = (div) => div.innerText.replace(/\n$/, '');
+  // v2.21: a paragraph redrawn (typing, formatting, Save) keeps its place on the page until the pages are laid out
+  // again, and the view stays where it is (the browser scrolled to the redrawn copy's unpaged position, a page or more off)
+  function swapPara(old, fresh) {
+    const sc = root.querySelector('.de-doc'); const top = sc?.scrollTop;
+    fresh.style.transform = old.style.transform;
+    old.replaceWith(fresh); if (sc && sc.scrollTop !== top) sc.scrollTop = top;
+  }
   items.forEach((it) => { it.text = textOf(it.div); }); // read once the page is laid out
   shapes.forEach(draw);
   new ResizeObserver(() => { fitWidth(); layout(); }).observe(page); // images loading, edits that change heights
@@ -757,7 +764,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     const it = items[i]; const s = getSelection();
     const at = s.rangeCount && it.div.contains(s.focusNode) ? lenTo(it.div, s.focusNode, s.focusOffset) : null;
     commit(i); changed.delete(i);
-    const fresh = renderPara(it.p, i); it.div.replaceWith(fresh); fresh.classList.add('de-changed'); items[i].text = textOf(fresh);
+    const fresh = renderPara(it.p, i); swapPara(it.div, fresh); fresh.classList.add('de-changed'); items[i].text = textOf(fresh);
     if (at != null) { const r = document.createRange(); r.setStart(...pointAt(fresh, at)); r.collapse(true); s.removeAllRanges(); s.addRange(r); }
     layout();
   }
@@ -1029,7 +1036,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       for (const run of isolate(it.p, t.s, t.e)) set(rPrOf(run));
       if (t.all || !len) set(markRPr(it.p));
       pieces.set(it.p, collect(it.p));
-      const fresh = renderPara(it.p, t.i); it.div.replaceWith(fresh); items[t.i].text = textOf(fresh);
+      const fresh = renderPara(it.p, t.i); swapPara(it.div, fresh); items[t.i].text = textOf(fresh);
     }
     dirty = true; layout();
     const first = targets[0], last = targets[targets.length - 1];
@@ -1069,7 +1076,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       if (!jc) { jc = doc.createElementNS(W, 'w:jc'); pPr.insertBefore(jc, [...pPr.children].find((c) => c.namespaceURI === W && AFTER_JC.has(c.localName)) || null); }
       jc.setAttributeNS(W, 'w:val', v);
       const fresh = renderPara(it.p, i); fresh.classList.add('de-changed'); // marked as edited, as typing marks it
-      it.div.replaceWith(fresh); items[i].text = textOf(fresh);
+      swapPara(it.div, fresh); items[i].text = textOf(fresh);
     }
     dirty = true; layout();
     if (keep?.[0] && keep[1]) { // the same cursor or selection, for the next change
@@ -1604,7 +1611,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       for (const i of changed) {
         const it = items[i];
         commit(i);
-        const fresh = renderPara(it.p, i); it.div.replaceWith(fresh); // show the paragraph as it is saved
+        const fresh = renderPara(it.p, i); swapPara(it.div, fresh); // show the paragraph as it is saved
         items[i].text = textOf(fresh);
       }
       changed.clear();
