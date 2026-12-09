@@ -415,7 +415,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       let span = null;
       for (const c of r.children) {
         if (isPiece(c)) {
-          if (!span) { span = document.createElement('span'); span.style.cssText = runCss(rp, THAI.test(text)); div.append(span); }
+          if (!span) { span = document.createElement('span'); span.style.cssText = runCss(rp, THAI.test(text)); span._font = THAI.test(text) ? [rp.cs || rp.ascii, (rp.szCs ?? rp.sz) || 11, true] : [rp.ascii || rp.cs, rp.sz || 11, false]; div.append(span); }
           span.textContent += pieceText(c);
         } else if (c.localName === 'drawing' || (c.namespaceURI === MC && c.localName === 'AlternateContent')) {
           span = null;
@@ -439,7 +439,14 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     const first = div.querySelector(':scope > span'); if (first) { div.style.fontFamily = first.style.fontFamily; div.style.fontSize = first.style.fontSize; }
     let bullet = null;
     if (mark) { const mr = st.run(kid(p, 'pPr'), pr); bullet = [lv?.r.ascii || mr.ascii, lv?.r.sz || mr.sz || 11]; } // its level's font, at the paragraph mark's size
-    if (!pp.lineRule || pp.lineRule === 'auto') div.style.lineHeight = autoLine(fonts.length ? fonts : [[own.ascii || own.cs, own.sz || 11, false]], pp.line || 240, bullet);
+    // v2.21 (9 Dec): Word's "auto" spacing is per line: a line is as tall as the biggest font on it. Each run's span
+    // gets its own font's line height and the paragraph the first run's (the strut), so a few words in a bigger font
+    // (Markup's default style) make only their own lines taller, not the whole paragraph
+    if (!pp.lineRule || pp.lineRule === 'auto') {
+      const spans = [...div.querySelectorAll(':scope > span')].filter((x) => x._font);
+      div.style.lineHeight = autoLine([spans[0]?._font || (fonts[0] ?? [own.ascii || own.cs, own.sz || 11, false])], pp.line || 240, bullet);
+      for (const x of spans) x.style.lineHeight = autoLine([x._font], pp.line || 240);
+    }
     div.contentEditable = 'plaintext-only'; if (div.contentEditable !== 'plaintext-only') div.contentEditable = 'true';
     divOf.set(p, div);
     return div;
