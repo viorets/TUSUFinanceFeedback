@@ -48,14 +48,29 @@ export async function missingFonts(names) {
 export function fontNotice(names, kind, t = (en) => en) {
   const p = document.createElement('p'); p.className = 'font-notice'; p.setAttribute('role', 'note');
   const list = names.join(', ');
-  const msg = kind === 'pdf'
-    ? t(`This PDF uses fonts that are not installed on this device: ${list}. Edit text shows them in a look-alike, so edited lines can be wider or narrower than the original. For comments, use Text box instead of Edit text.`,
-      `PDF นี้ใช้แบบอักษรที่ไม่มีในเครื่องนี้: ${list} การแก้ข้อความจะแสดงด้วยแบบอักษรที่คล้ายกัน บรรทัดที่แก้อาจกว้างหรือแคบกว่าเดิม ถ้าจะเขียนความเห็น ให้ใช้กล่องข้อความแทนการแก้ข้อความ`)
-    : t(`This file uses fonts that are not installed on this device: ${list}. They show in a look-alike, so lines and pages can break differently than in Word. For comments, add a Text box instead of typing into the text.`,
-      `ไฟล์นี้ใช้แบบอักษรที่ไม่มีในเครื่องนี้: ${list} จึงแสดงด้วยแบบอักษรที่คล้ายกัน การตัดบรรทัดและหน้าอาจต่างจากใน Word ถ้าจะเขียนความเห็น ให้เพิ่มกล่องข้อความแทนการพิมพ์ลงในเนื้อความ`);
-  p.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span></span><button type="button" class="font-notice-x"></button>';
-  p.querySelector('span').textContent = msg;
-  const x = p.querySelector('button'); x.textContent = '×'; x.title = t('Close this note', 'ปิดข้อความนี้'); x.setAttribute('aria-label', x.title);
+  // v2.21 (9 Dec): the advice in bold; buttons for the page's own Download (open it in Microsoft Word) and
+  // "Open in Google Docs instead", where the page has them
+  const [lead, advice] = kind === 'pdf'
+    ? [t(`This PDF uses fonts that are not installed on this device: ${list}. Edit text shows them in a look-alike, so edited lines can be wider or narrower than the original.`,
+      `PDF นี้ใช้แบบอักษรที่ไม่มีในเครื่องนี้: ${list} การแก้ข้อความจะแสดงด้วยแบบอักษรที่คล้ายกัน บรรทัดที่แก้อาจกว้างหรือแคบกว่าเดิม`),
+      t('For comments, use Text box instead of Edit text, or download the file and edit it in Adobe Acrobat instead.', 'ถ้าจะเขียนความเห็น ให้ใช้กล่องข้อความแทนการแก้ข้อความ หรือดาวน์โหลดไฟล์ไปแก้ใน Adobe Acrobat แทน')]
+    : [t(`This file uses fonts that are not installed on this device: ${list}. They show in a look-alike, so lines and pages can break differently than in Word.`,
+      `ไฟล์นี้ใช้แบบอักษรที่ไม่มีในเครื่องนี้: ${list} จึงแสดงด้วยแบบอักษรที่คล้ายกัน การตัดบรรทัดและหน้าอาจต่างจากใน Word`),
+      t('Add a Text box instead of typing into the text, or open the file in Microsoft Word or Google Docs instead.', 'ให้เพิ่มกล่องข้อความแทนการพิมพ์ลงในเนื้อความ หรือเปิดไฟล์ใน Microsoft Word หรือ Google Docs แทน')];
+  p.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span><span></span> <b></b></span><span class="font-notice-acts"></span><button type="button" class="font-notice-x"></button>';
+  p.querySelector('span > span').textContent = lead; p.querySelector('b').textContent = advice;
+  const acts = p.querySelector('.font-notice-acts');
+  const act = (sel, en, th, tip) => {
+    const target = document.querySelector(sel); if (!target) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'font-notice-act'; b.textContent = t(en, th); b.title = tip; b.onclick = () => target.click(); acts.append(b);
+  };
+  if (kind === 'pdf') act('[data-a="dl"]', 'Download for Adobe Acrobat', 'ดาวน์โหลดไปแก้ใน Adobe Acrobat', t('Download the PDF with your marks, then edit it in Adobe Acrobat', 'ดาวน์โหลด PDF พร้อมเครื่องหมาย แล้วแก้ใน Adobe Acrobat'));
+  else {
+    act('[data-a="dl"]', 'Download for Microsoft Word', 'ดาวน์โหลดไปเปิดใน Microsoft Word', t('Download the file with your edits, then open it in Microsoft Word', 'ดาวน์โหลดไฟล์พร้อมการแก้ไข แล้วเปิดใน Microsoft Word'));
+    act('[data-a="google"]', 'Open in Google Docs', 'เปิดใน Google Docs', t('Edit a Google copy instead', 'แก้ไขสำเนา Google แทน'));
+  }
+  if (!acts.children.length) acts.remove();
+  const x = p.querySelector('.font-notice-x'); x.textContent = '×'; x.title = t('Close this note', 'ปิดข้อความนี้'); x.setAttribute('aria-label', x.title);
   x.onclick = () => p.remove();
   return p;
 }
