@@ -576,7 +576,7 @@ function carryToPitching_(req, user) {
   if (it.getSize() > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be carried on. Upload it in Pitching instead.');
   const folder = child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), p.org);
   // v2.21: a name the site made earlier ("<ref> noted — …") loses that prefix, so prefixes don't pile up.
-  const name = cleanName_(checked.name.replace(/^[A-Z]{2}-[A-Z]{3}-\d+(?:-P\d+)? (?:noted|excel|feedback|docs|form) — /, ''));
+  const name = siteName_(checked.name);
   const copy = it.makeCopy((p.ref || p.org) + ' ' + (kind === 'excel' ? 'excel' : 'noted') + ' — ' + name, folder);
   const file = { id: copy.getId(), name: name };
   const slot = kind === 'excel' ? 'xl' : 'noted:' + p.ref + ':' + (kind === 'pdf' ? 'pdf' : 'docx');
@@ -1900,6 +1900,13 @@ function cleanName_(v) {
   for (let i = 0; i < 5 && /\s*\(\d{1,3}\)(\.[a-z0-9]+)$/i.test(n); i++) n = n.replace(/\s*\(\d{1,3}\)(\.[a-z0-9]+)$/i, '$1');
   return n.slice(0, 180);
 }
+// A Drive name as the site shows it: every leading "<ref> <purpose> — " (this site's uploads and copies, and the
+// submission site's "<ref> proposal — ") taken off, then cleanName_. "TP-IND-03-P01 docs — TP-IND-03-P01 proposal —
+// boy(1).docx" -> "boy.docx".
+function siteName_(v) {
+  const n = String(v || '').replace(/^(?:[A-Z]{2}-[A-Z]{3}-\d+(?:-P\d+)? [^—]{1,30}? — )+/, '');
+  return cleanName_(/^\.[a-z0-9]+$/i.test(n) || !n ? v : n);
+}
 // Drive names are "<ref> <purpose> — <name>" (uploads) or "<ref> noted — <name>" (copies): only the part after the
 // first " — " follows the site's name; a file without that prefix takes the name as it is.
 function driveName_(it, name) {
@@ -2305,7 +2312,7 @@ function markupOpen_(req, user) {
   const org = org__(req.org).org;
   const m = markupFile_(org, req.id);
   const size = m.file.getSize();
-  const out = { name: m.file.getName(), kind: m.kind, size: size };
+  const out = { name: siteName_(m.file.getName()), kind: m.kind, size: size }; // v2.21: no Drive prefixes or " (1)"
   if (req.bytes) {
     if (size > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be edited here. Open it in Drive instead.');
     out.data = Utilities.base64Encode(m.file.getBlob().getBytes());
