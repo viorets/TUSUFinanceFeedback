@@ -7,7 +7,9 @@
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, busy, errorBox } from '../ui.js';
 import { save as send, upload, forget, call } from '../api.js';
-import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, UNFINISHED, preRows, orgPreRows } from '../project.js';
+import { renameHook } from '../rename.js';
+import { carry, carryBtns } from '../carry.js';
+import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, MISSING, preRows, orgPreRows } from '../project.js';
 
 // "Show Pre-pitch data" (v2.12): each card also shows its Pre-pitch notes, read only. Kept on this device.
 // "Show Pre-pitch data" (v2.13): one toggle per project card (and one for the Correct Excel box, key 'xl'); open ones
@@ -41,6 +43,7 @@ export async function saveAll() { for (const p of unsaved()) await (p.ref === 'e
 export function render(el, d, ctx, restored = null) {
   st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, restored?.parts?.[p.ref] ? { ...restored.parts[p.ref], noted: pair(restored.parts[p.ref].noted) } : pick(d.pitch[p.ref])])),
     xl: restored && 'xl' in restored ? restored.xl : d.orgPitch?.file || null };
+  renameHook(() => [st.d, st.form, st.xl], () => st.ctx.persist?.()); // v2.21: Rename on the file chips
   el.innerHTML = `<div data-progress></div>${xlBox()}${d.projects.map(card).join('')}`;
   progress(el, d, 'pitching');
   el.oninput = (e) => { onInput(e); marks(); };
@@ -108,7 +111,7 @@ function restoreKept(k) {
 // A file saved by the editor tab (v2.12): it replaces the Correct Excel file, or the Noted Word file / PDF of its slot
 // (v2.15; a slot from before v2.15 goes by the file's type). Since v2.16 the editor has saved it into the card
 // already (pitch / orgPitch: the card as saved): only the card's other unsaved edits stay unsaved here.
-function marked({ org, slot, file, pitch, orgPitch }) {
+function marked({ org, slot, file, pitch, orgPitch }, said = '') {
   if (!st?.el.isConnected || !st.can || org !== orgRef()) return false;
   if (slot === 'xl') {
     st.xl = file;
@@ -127,7 +130,7 @@ function marked({ org, slot, file, pitch, orgPitch }) {
     }
     $('[data-noted]', sec).innerHTML = noted(ref);
   }
-  toast(pitch || orgPitch ? tr('Edited file saved', 'บันทึกไฟล์ที่แก้ไขแล้ว') : tr('Edited file attached — press Save to keep it', 'แนบไฟล์ที่แก้ไขแล้ว — กดบันทึกเพื่อเก็บ'));
+  toast(said || (pitch || orgPitch ? tr('Edited file saved', 'บันทึกไฟล์ที่แก้ไขแล้ว') : tr('Edited file attached — press Save to keep it', 'แนบไฟล์ที่แก้ไขแล้ว — กดบันทึกเพื่อเก็บ')));
   marks();
   return true;
 }
@@ -142,11 +145,37 @@ function xlBox() {
       ${st.can ? editBtn(st.d.org?.budgetForm || '', { org: orgRef(), slot: 'xl', kind: 'xlsx', master: st.d.org?.budgetForm }) : ''}</div>
     <div data-pre-form>${preForm()}</div>
     <div data-xl-slot>${xlSlot()}</div>
-    <div class="actions"><span class="muted small" data-xl-saved>${savedLine(st.d.orgPitch)}</span>${st.can ? `<button class="btn primary" data-save-xl>${tr('Save', 'บันทึก')}</button>` : ''}</div></div></section>`;
+    <div class="actions"><span class="muted small" data-xl-saved>${savedLine(st.d.orgPitch)}</span>${st.can ? `<button class="btn primary" data-save-xl>${tr('Save', 'บันทึก')}</button>` : ''}</div>
+    <div class="actions finish-row" data-xl-finish>${xlFinishRow()}</div></div></section>`;
+}
+// "Mark as finished" on the Correct Excel box (v2.21), as on a project card; Control can make it required.
+function xlFinishRow() {
+  const f = st.d.orgPitch?.finished;
+  if (f) {
+    return `<span class="pill green">${icon('check', 13)}${tr('Finished', 'เสร็จสิ้น')}</span><span class="muted small grow">${tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(f.at), who: esc(st.ctx.nameOf(f.by)) })}</span>
+      ${st.can ? `<button type="button" class="btn plain" data-xl-finish-set="0">${tr('Mark as not finished', 'ยกเลิกเสร็จสิ้น')}</button>` : ''}`;
+  }
+  return st.can ? `<button type="button" class="btn" data-xl-finish-set="1">${icon('check', 16)}${tr('Mark as finished', 'ทำเครื่องหมายว่าเสร็จสิ้น')}${star(st.d, 'pitch.excelFinished')}</button>` : '';
+}
+async function setXlFinished(finished, btn) {
+  if (finished && xlDirty()) return errorBox(tr('Save the Correct Excel file first.', 'กรุณาบันทึกไฟล์ Excel ฉบับแก้ไขก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก'));
+  if (finished && !st.d.orgPitch?.file) return errorBox(tr('Upload and save the Correct Excel file first.', 'กรุณาอัปโหลดและบันทึกไฟล์ Excel ฉบับแก้ไขก่อน'), tr('Not finished yet', 'ยังไม่ครบ'));
+  btn.disabled = true;
+  try {
+    const out = await busy(tr('Saving {name}…', 'กำลังบันทึก {name}…', { name: XL() }), () => call('setOrgFinished', { org: orgRef(), finished }));
+    st.d.orgPitch = out.orgPitch;
+    st.ctx.persist?.();
+    forget('dashboard'); forget('boot');
+    progress(st.el, st.d, 'pitching');
+    toast(finished ? tr('Marked as finished', 'ทำเครื่องหมายว่าเสร็จสิ้นแล้ว') : tr('Marked as not finished', 'ยกเลิกเสร็จสิ้นแล้ว'));
+  } catch (err) {
+    await errorBox(err.message);
+  }
+  $('[data-xl-finish]', st.el).innerHTML = xlFinishRow();
 }
 function xlSlot() {
   const f = st.xl;
-  return `<div class="upl">${fileChip(f, { unsaved: xlDirty() })}${st.can ? editBtn(f, { org: orgRef(), slot: 'xl', plain: true, master: st.d.org?.budgetForm }) : ''}${!f && !st.can ? '<span class="muted">—</span>' : ''}
+  return `<div class="upl">${fileChip(f, { unsaved: xlDirty(), rename: st.can })}${st.can ? editBtn(f, { org: orgRef(), slot: 'xl', plain: true, master: st.d.org?.budgetForm }) : ''}${!f && !st.can ? '<span class="muted">—</span>' : ''}
     ${st.can ? `<label class="btn">${icon('upload', 16)}${f ? tr('Replace', 'เปลี่ยนไฟล์') : tr('Upload Excel', 'อัปโหลด Excel')}<input type="file" hidden accept=".xlsx,.xls" data-xl></label>` : ''}
     ${f && st.can ? `<button type="button" class="btn plain" data-xl-clear>${tr('Remove', 'นำออก')}</button>` : ''}</div>${st.can ? capNote('.xlsx / .xls') : ''}`;
 }
@@ -154,7 +183,7 @@ function xlSlot() {
 function card(p) {
   const f = st.form[p.ref];
   const dis = st.can ? '' : 'disabled';
-  const files = `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${st.can ? editBtn(p.pdf, { org: orgRef(), slot: `noted:${p.ref}:pdf`, kind: 'pdf', master: p.pdf }) : ''}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}${st.can ? editBtn(p.docx, { org: orgRef(), slot: `noted:${p.ref}:docx`, kind: 'docx', master: p.docx }) : ''}`;
+  const files = `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${st.can ? editBtn(p.pdf, { org: orgRef(), slot: `noted:${p.ref}:pdf`, kind: 'pdf', master: p.pdf }) : ''}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}${st.can ? editBtn(p.docx, { org: orgRef(), slot: `noted:${p.ref}:docx`, kind: 'docx', master: p.docx }) : ''}<span class="carry-row" data-carry>${carryBtns(st.d, p.ref, { can: st.can, on: true, here: 'pitching' })}</span>`;
   return `<section class="group pcard" data-ref="${esc(p.ref)}">
     ${cardTop(p, [[tr('Total project budget', 'งบประมาณโครงการ'), p.budget]], files, slotLine(st.d.slots?.[p.ref]))}
     <div data-pre>${prePeek(p.ref)}</div>
@@ -174,18 +203,19 @@ function finishRow(ref) {
     return `<span class="pill green">${icon('check', 13)}${tr('Finished', 'เสร็จสิ้น')}</span><span class="muted small grow">${tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(f.at), who: esc(st.ctx.nameOf(f.by)) })}</span>
       ${st.can ? `<button type="button" class="btn plain" data-finish-set="0">${tr('Mark as not finished', 'ยกเลิกเสร็จสิ้น')}</button>` : ''}`;
   }
-  return st.can ? `<button type="button" class="btn" data-finish-set="1">${icon('check', 16)}${tr('Mark as finished', 'ทำเครื่องหมายว่าเสร็จสิ้น')}</button>` : '';
+  return st.can ? `<button type="button" class="btn" data-finish-set="1">${icon('check', 16)}${tr('Mark as finished', 'ทำเครื่องหมายว่าเสร็จสิ้น')}${star(st.d, 'pitch.finished')}</button>` : '';
 }
 async function setFinished(ref, finished, btn) {
   const p = st.d.projects.find((x) => x.ref === ref);
   if (finished && dirty(ref)) return errorBox(tr('Save this project first.', 'กรุณาบันทึกโครงการนี้ก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก'));
-  if (finished && UNFINISHED.pitching(st.d, p)) return errorBox(tr('Answer the required questions (*) and save first.', 'กรุณาตอบคำถามที่จำเป็น (*) และบันทึกก่อน'), tr('Not finished yet', 'ยังไม่ครบ'));
+  if (finished && MISSING(st.d, p)) return errorBox(tr('Answer the required questions (*) and save first.', 'กรุณาตอบคำถามที่จำเป็น (*) และบันทึกก่อน'), tr('Not finished yet', 'ยังไม่ครบ'));
   btn.disabled = true;
   try {
     const out = await busy(tr('Saving {name}…', 'กำลังบันทึก {name}…', { name: p?.name || ref }), () => call('setFinished', { ref, finished }));
     st.d.pitch[ref] = { ...st.d.pitch[ref], ...out.pitch };
     st.ctx.persist?.();
     forget('dashboard');
+    progress(st.el, st.d, 'pitching'); // v2.21: "Project marked finished" can be a required question
     toast(finished ? tr('Marked as finished', 'ทำเครื่องหมายว่าเสร็จสิ้นแล้ว') : tr('Marked as not finished', 'ยกเลิกเสร็จสิ้นแล้ว'));
   } catch (err) {
     await errorBox(err.message);
@@ -217,7 +247,7 @@ function noted(ref) {
   const row = (k) => {
     const f = notedOf(list, k);
     const name = k === 'pdf' ? tr('Noted PDF', 'เอกสารบันทึก PDF') : tr('Noted .docx', 'เอกสารบันทึก .docx');
-    return `<div class="noted-row"><span class="muted small noted-k">${name}</span><div class="upl">${fileChip(f, { unsaved: !!f && fresh.has(f.id) })}
+    return `<div class="noted-row"><span class="muted small noted-k">${name}</span><div class="upl">${fileChip(f, { unsaved: !!f && fresh.has(f.id), rename: st.can })}
       ${f && st.can ? editBtn(f, { org: orgRef(), slot: `noted:${ref}:${k === 'pdf' ? 'pdf' : 'docx'}`, plain: true, master: k === 'pdf' ? proj.pdf : proj.docx }) : ''}${!f && !st.can ? '<span class="muted">—</span>' : ''}
       ${st.can ? `<label class="btn">${icon('upload', 16)}${f ? tr('Replace', 'เปลี่ยนไฟล์') : k === 'pdf' ? tr('Upload PDF', 'อัปโหลด PDF') : tr('Upload .docx', 'อัปโหลด .docx')}<input type="file" hidden accept="${k === 'pdf' ? '.pdf' : '.docx,.doc'}" data-up="${k}"></label>` : ''}
       ${f && st.can ? `<button type="button" class="btn plain" data-rm="${k}">${tr('Remove', 'นำออก')}</button>` : ''}</div>${st.can ? capNote(k === 'pdf' ? 'PDF' : '.docx / .doc') : ''}</div>`;
@@ -273,8 +303,22 @@ async function onClick(e) {
   }
   if (e.target.closest('[data-xl-clear]')) { st.xl = null; $('[data-xl-slot]', st.el).innerHTML = xlSlot(); return; }
   if (e.target.closest('[data-save-xl]')) { await run(e.target.closest('button'), saveXl); return; }
+  const xf = e.target.closest('[data-xl-finish-set]');
+  if (xf) { await setXlFinished(xf.dataset.xlFinishSet === '1', xf); return; }
   const ref = refOf(e);
   if (!ref) return;
+  // v2.21: a Pre-pitch file copied into this card's Noted documents (js/carry.js); the card's own unsaved edits first.
+  const cy = e.target.closest('[data-carry-kind]');
+  if (cy) {
+    if (dirty(ref)) { await errorBox(tr('Save this project first.', 'กรุณาบันทึกโครงการนี้ก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก')); return; }
+    cy.disabled = true;
+    try {
+      const out = await carry(st.d, { ref, org: orgRef(), kind: cy.dataset.carryKind });
+      if (out) { marked({ ...out, org: orgRef() }, tr('Carried from Pre-pitch', 'ส่งต่อจากขั้นก่อนการนำเสนอแล้ว')); }
+    } catch (err) { await errorBox(err.message); }
+    cy.disabled = false;
+    return;
+  }
   const rm = e.target.closest('[data-rm]');
   if (rm) {
     setNoted(ref, rm.dataset.rm, null);
@@ -333,13 +377,14 @@ async function saveXl() {
       () => send('saveOrgPitching', { org: orgRef(), data: { excel: st.xl }, base: prev?.at || '' }, `xl:${orgRef()}`));
   } catch (e) {
     if (e.code !== 'QUEUED') throw e;
-    out = { orgPitch: { file: st.xl, at: prev?.at || '', by: prev?.by || '', pending: true }, queued: true };
+    out = { orgPitch: { file: st.xl, at: prev?.at || '', by: prev?.by || '', finished: prev?.finished || null, pending: true }, queued: true };
   }
   st.d.orgPitch = out.orgPitch;
   st.xl = out.orgPitch?.file || null;
   st.ctx.persist?.();
   $('[data-xl-saved]', st.el).innerHTML = savedLine(out.orgPitch);
   $('[data-xl-slot]', st.el).innerHTML = xlSlot();
+  $('[data-xl-finish]', st.el).innerHTML = xlFinishRow();
   marks();
   return out;
 }

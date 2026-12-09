@@ -16,7 +16,7 @@
 // Who is editing (v2.13): one person at a time edits a .docx / .xlsx here (presence in Code.gs). Anyone else who
 // opens it waits while the editor is asked to share: Yes saves the editor's work to the site and moves everyone to
 // one Google copy made from that saved file; No, or no answer within a minute, leaves them read-only.
-// v2.19: PDF and Excel editors copied from TUSU Finance Team Tools. PDF: no Edit text; Sign, Table, Add page and form
+// v2.19: PDF and Excel editors copied from TUSU Finance Team Tools. PDF: Edit text without OCR (v2.21); Sign, Table, Add page and form
 // filling off (extras); Check numbers (markup/pdf-check.js). Excel: ribbon editor with Formulas > Check (English
 // labels); Home > Unlock cells unlocks locked cells for this session, the save re-locks them and sends the list
 // (unlocked, logged by logUnlocked_ in Code.gs). The Card data side bar can be dragged (dragSide) and takes turns with
@@ -43,10 +43,12 @@ let st = null; // { org, id, kind, slot, name, ed (PDF editor), office (Word/Exc
 // site clears st.unsent. Refreshing or closing the tab then asks first (app.js); the site's leave window names the file.
 export const isDirty = () => !!st && (!!st.unsent || !!st.ed?.isDirty() || !!st.office?.isDirty());
 export const unsaved = () => (isDirty() ? [{ ref: slotCode(), name: st.name, files: [] }] : []);
-const slotCode = () => String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1] || st.org;
-// Card slots (Pitching tab) are saved into their card by Save; Pre-pitch slots (links from before v2.13) are handed over.
-const inCard = () => /^(xl|noted:)/.test(st.slot);
-const orgHref = () => `#/org/${encodeURIComponent(st.org)}/${inCard() ? 'pitching' : 'prepitch'}`;
+const slotCode = () => String(st.slot).match(/^(?:pre|noted|doc):([^:]+)/)?.[1] || st.org;
+// Every slot is saved into its card by Save: Pitching (v2.16) and, since v2.21, Pre-pitch (a card's .docx / PDF
+// feedback file, the budget-form feedback file).
+const inCard = () => /^(xl|noted:|pre:|doc:)|^form$/.test(st.slot);
+const isPitch = () => /^(xl|noted:)/.test(st.slot);
+const orgHref = () => `#/org/${encodeURIComponent(st.org)}/${isPitch() ? 'pitching' : 'prepitch'}`;
 
 // Where the slot's result is uploaded (as in the organization tabs).
 function target(slot, org) {
@@ -54,6 +56,9 @@ function target(slot, org) {
   if (slot === 'xl') return { org, purpose: 'excel', only: 'excel' };
   let m = String(slot).match(/^pre:(.+):(pdf|docx)$/);
   if (m) return { ref: m[1], purpose: 'feedback', only: m[2] };
+  // v2.21: a card's Documents file, edited (saved as an extra document, uploaded like one).
+  m = String(slot).match(/^doc:([^:]+):/);
+  if (m) return { ref: m[1], purpose: 'docs' };
   // Noted documents (v2.15): the Word slot or the PDF slot; 'noted:<ref>' = a link from before v2.15 (adds a file).
   m = String(slot).match(/^noted:([^:]+)(?::(pdf|docx))?$/);
   if (m) return { ref: m[1], purpose: 'noted', ...(m[2] ? { only: m[2] === 'pdf' ? 'pdf' : 'word' } : {}) };
@@ -105,7 +110,7 @@ const CARD = () => tr('Card data', 'ข้อมูลในการ์ด');
 
 function cardData(el, d) {
   if (!el || !d || !st) return;
-  const ref = String(st.slot).match(/^(?:pre|noted):([^:]+)/)?.[1];
+  const ref = String(st.slot).match(/^(?:pre|noted|doc):([^:]+)/)?.[1];
   const parts = (ref
     ? [hasPre(d.pre?.[ref]) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), preRows(d.pre[ref])],
       hasPitch(d.pitch?.[ref]) && [tr('Pitching', 'การนำเสนอ'), pitchRows(d.pitch[ref], (e) => st.ctx.nameOf(e) || e)]]
@@ -134,7 +139,7 @@ function side(el) {
   box.querySelector('[data-side-x]').onclick = () => setSide(el, false, true);
   dragSide(host, box);
   const actions = $('[data-actions]', el);
-  if (actions && !actions.querySelector('[data-card]')) actions.insertAdjacentHTML('afterbegin', `<button type="button" class="btn plain" data-card aria-controls="mk-side">${CARD_IC}${esc(CARD())}</button>`);
+  if (actions && !actions.querySelector('[data-card]')) actions.insertAdjacentHTML('afterbegin', `<button type="button" class="btn plain" data-card aria-controls="mk-side" title="${esc(tr('Show or hide the card data beside the file', 'แสดงหรือซ่อนข้อมูลการ์ดข้างไฟล์'))}">${CARD_IC}${esc(CARD())}</button>`);
   const help = host.querySelector('#mk-help'); // the PDF bar: also there in full screen
   if (help && !host.querySelector('#mk-card')) help.insertAdjacentHTML('beforebegin', `<button type="button" id="mk-card" class="vt-ic" data-card aria-controls="mk-side" title="${esc(CARD())}" aria-label="${esc(CARD())}">${CARD_IC}</button>`);
   el.querySelectorAll('[data-card]').forEach((b) => { b.onclick = () => setSide(el, box.hidden, true); });
@@ -219,10 +224,12 @@ async function loadCardData(el) {
   try { cardData(el, await cached('org', body)); } catch { /* the device copy stays */ }
 }
 
-// "?" on the PDF bar (v2.18.1): tips for this site's PDF editor (Edit text and OCR are off here).
+// "?" on the PDF bar (v2.18.1): tips for this site's PDF editor (v2.21: Edit text is on; OCR is off here).
 const pdfTips = () => `<ul>
   <li>${tr('Tools: <b>Text box</b>, <b>Highlight</b>, <b>Draw</b>, <b>Line</b>, <b>Arrow</b>, <b>Rectangle</b>. Hold <kbd>Shift</kbd> for straight lines and squares.', 'เครื่องมือ: <b>กล่องข้อความ</b> <b>ไฮไลต์</b> <b>วาด</b> <b>เส้น</b> <b>ลูกศร</b> <b>สี่เหลี่ยม</b> กด <kbd>Shift</kbd> ค้างไว้เพื่อให้ได้เส้นตรงและสี่เหลี่ยมจัตุรัส')}</li>
   <li>${tr('<b>Select</b> a mark to move it, change its width or colour, or delete it. Drag the corner handle to resize it. Right-click (or long-press on iPad) a mark to <b>Copy</b> or <b>Duplicate</b> it.', '<b>เลือก</b> เครื่องหมายเพื่อย้าย เปลี่ยนความหนาหรือสี หรือลบ ลากมุมเพื่อปรับขนาด คลิกขวา (หรือกดค้างบน iPad) เพื่อ<b>คัดลอก</b>หรือ<b>ทำซ้ำ</b>')}</li>
+  <li>${tr('<b>Edit text</b>: click a paragraph of the PDF to retype it. <b>Markup</b> (the default) types new words in the feedback colour; <b>Edit</b> keeps the paragraph’s own colour. The text below does not move. Scanned pages have no text to edit.', '<b>แก้ข้อความ</b>: คลิกย่อหน้าใน PDF เพื่อพิมพ์แก้ <b>มาร์กอัป</b> (ค่าเริ่มต้น) พิมพ์คำใหม่เป็นสีความเห็น <b>แก้ไข</b> ใช้สีเดิมของย่อหน้า ข้อความด้านล่างจะไม่เลื่อนตาม หน้าสแกนแก้ข้อความไม่ได้')}</li>
+  <li>${tr('<b>Apply default style</b> gives the picked text box or edited paragraph the default font and colour set in the admin console. You can change them afterwards.', '<b>ใช้รูปแบบมาตรฐาน</b> เปลี่ยนกล่องข้อความหรือย่อหน้าที่แก้ที่เลือกเป็นแบบอักษรและสีมาตรฐานที่ตั้งไว้ในหน้าผู้ดูแล เปลี่ยนภายหลังได้')}</li>
   <li>${tr('Text boxes: bullets, numbering and left / centre / right alignment are on the bar. Recent colours sit beside the colour box.', 'กล่องข้อความ: สัญลักษณ์หัวข้อย่อย ลำดับเลข และชิดซ้าย / กึ่งกลาง / ชิดขวา อยู่บนแถบเครื่องมือ สีที่ใช้ล่าสุดอยู่ข้างช่องสี')}</li>
   <li>${tr('Go to a page: type its number in the page box, or use ‹ ›. <b>Check numbers</b> re-adds table totals and compares amounts in Thai words with their figures.', 'ไปยังหน้า: พิมพ์เลขหน้าในช่องหน้า หรือกด ‹ › ปุ่ม<b>ตรวจตัวเลข</b> บวกยอดรวมในตารางใหม่ และเทียบจำนวนเงินตัวหนังสือกับตัวเลข')}</li>
   <li>${tr('In a text box: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> strikethrough; <code>--&gt;</code> gives → and <code>==&gt;</code> gives ➜.', 'ในกล่องข้อความ: <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> และ <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> ขีดฆ่า พิมพ์ <code>--&gt;</code> ได้ → และ <code>==&gt;</code> ได้ ➜')}</li>
@@ -289,7 +296,7 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
   st.ed = await openPdfEditor($('[data-root]', el), {
     bytes: await bytesOf(out.data), name: st.name, draft: blank ? null : restore && usable ? local.marks : out.draft?.marks || null, t: tr,
     onDraft: (marks) => { st.unsent = true; writeLocal({ marks, base: st.draft?.at || '', at: new Date().toISOString() }); }, defaults: out.defaults,
-    // the PDF editor from TUSU Finance Team Tools (v2.19 copy, Edit text removed): Sign, Table, Add page and form
+    // the PDF editor from TUSU Finance Team Tools (v2.19 copy; v2.21: Edit text back, no OCR): Sign, Table, Add page and form
     // filling off here, so drafts hold only the marks this site's server already takes; this site's 12 MB and four fonts
     extras: { stamp: false, table: false, addPage: false, forms: false }, maxBytes: 12 * 1024 * 1024, fonts: MARKUP_FONTS, onStatus: (m) => status(el, esc(m)),
   });
@@ -299,9 +306,9 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
   if (usable && !restore && !blank) {
     earlier(el, local.at, '', () => openPdf(el, { restore: true }), () => writeLocal(null));
   }
-  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
-    ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
-    <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
+  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl" title="${esc(tr('Download the file with your edits to this device', 'ดาวน์โหลดไฟล์พร้อมการแก้ไขลงเครื่องนี้'))}">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
+    ${allBtn()}<button class="btn" data-a="site" title="${esc(tr('Save your edits to the site and keep editing', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วแก้ต่อ'))}">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
+    <button class="btn primary" data-a="quit" title="${esc(tr('Save your edits to the site and go back to the organization page', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วกลับไปหน้าองค์กร'))}">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   const help = el.querySelector('#mk-help'); if (help) helpPop(help, pdfTips());
   addNumberCheck($('[data-root] .mk', el), st.ed, { t: tr, status: (m) => status(el, esc(m)) }); // read only (v2.19)
@@ -311,12 +318,14 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
 
 // The organization page this tab goes back to: its kept copy gets the saved card at once (no flash of the old one),
 // and the next read asks the server.
-function keepCard({ pitch, orgPitch }) {
+function keepCard({ pitch, orgPitch, pre, orgPre }) {
   forget('org'); forget('dashboard');
   const body = { ref: st.org }; const d = peek('org', body); if (!d) return;
-  const ref = String(st.slot).match(/^noted:([^:]+)/)?.[1];
+  const ref = String(st.slot).match(/^(?:noted|pre|doc):([^:]+)/)?.[1];
   if (pitch && ref && d.pitch) d.pitch[ref] = pitch;
   if (orgPitch) d.orgPitch = orgPitch;
+  if (pre && ref && d.pre) d.pre[ref] = pre;
+  if (orgPre) d.orgPre = orgPre;
   remember('org', body, d);
 }
 const allBtn = () => (st.master ? `<button class="btn plain" data-a="all" title="${esc(tr('Open the submitted file again, with no marks or edits', 'เปิดไฟล์ที่ส่งมาใหม่อีกครั้ง โดยไม่มีเครื่องหมายหรือการแก้ไข'))}">${tr('Reset All', 'เริ่มใหม่ทั้งหมด')}</button>` : '');
@@ -382,12 +391,13 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
   const root = $('[data-root]', el);
   root.classList.add('mk-office'); root.innerHTML = '';
   const open = st.kind === 'xlsx' ? mod.openXlsxEditor : mod.openDocxEditor;
+  const opts = st.kind === 'xlsx' ? { t: tr } : { t: tr, defaults: out.defaults }; // v2.21: the admin's text defaults reach Word
   try {
-    st.office = await open(root, st.local ? st.local.bytes.slice(0) : await bytesOf(out.data), { t: tr });
+    st.office = await open(root, st.local ? st.local.bytes.slice(0) : await bytesOf(out.data), opts);
   } catch (err) {
     if (!st.local) throw err;
     st.local = null; // a draft this editor can't read: start again from the file
-    st.office = await open(root, await bytesOf(out.data), { t: tr });
+    st.office = await open(root, await bytesOf(out.data), opts);
   }
   if (claim.state === 'mine') startBeat(el);
   if (st.kind === 'xlsx') excelBar(el);
@@ -398,10 +408,10 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
   }
   const app = st.kind === 'xlsx' ? 'Google Sheets' : 'Google Docs';
   $('[data-actions]', el).innerHTML = `<button class="btn plain" data-a="google" title="${esc(tr('For bigger changes (inserting rows, pictures, ...): edit a Google copy instead', 'สำหรับการแก้ไขใหญ่ (แทรกแถว รูปภาพ ฯลฯ): แก้ไขในสำเนา Google แทน'))}">${icon('ext', 16)}${tr('Open in {app} instead', 'เปิดใน {app} แทน', { app })}</button>
-    ${st.local ? `<button class="btn plain" data-a="fresh">${tr('Discard draft', 'ทิ้งฉบับร่าง')}</button>` : ''}
-    <button class="btn" data-a="dl">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
-    ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
-    <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
+    ${st.local ? `<button class="btn plain" data-a="fresh" title="${esc(tr('Throw away the draft kept on this device and open the saved file', 'ทิ้งฉบับร่างในเครื่องนี้ แล้วเปิดไฟล์ที่บันทึกไว้'))}">${tr('Discard draft', 'ทิ้งฉบับร่าง')}</button>` : ''}
+    <button class="btn" data-a="dl" title="${esc(tr('Download the file with your edits to this device', 'ดาวน์โหลดไฟล์พร้อมการแก้ไขลงเครื่องนี้'))}">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
+    ${allBtn()}<button class="btn" data-a="site" title="${esc(tr('Save your edits to the site and keep editing', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วแก้ต่อ'))}">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
+    <button class="btn primary" data-a="quit" title="${esc(tr('Save your edits to the site and go back to the organization page', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วกลับไปหน้าองค์กร'))}">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   side(el);
 }
@@ -483,16 +493,16 @@ async function openGoogle(el, { id = st.id, out = null, note = '' } = {}) {
   $('[data-root]', el).classList.remove('mk-office');
   $('[data-root]', el).innerHTML = `<section class="group mk-steps">${note ? `<p class="notice blue mk-note">${icon('check', 18)}<span>${esc(note)}</span></p>` : ''}<ol>
       <li>${tr('Open the copy in {app} and make your changes. Google saves them as you type.', 'เปิดสำเนาใน {app} แล้วแก้ไข Google จะบันทึกให้อัตโนมัติ', { app })}
-        <p><a class="btn primary" href="${esc(out.url)}" target="_blank" rel="noopener">${icon('ext', 16)}${tr('Open in {app}', 'เปิดใน {app}', { app })}</a></p></li>
+        <p><a class="btn primary" href="${esc(out.url)}" target="_blank" rel="noopener" title="${esc(tr('Open the Google copy in a new tab', 'เปิดสำเนา Google ในแท็บใหม่'))}">${icon('ext', 16)}${tr('Open in {app}', 'เปิดใน {app}', { app })}</a></p></li>
       <li>${tr('Come back to this tab and press Save. The file is saved into its card on the organization page.', 'กลับมาที่แท็บนี้แล้วกดบันทึก ไฟล์จะถูกบันทึกลงในการ์ดของหน้าองค์กร')}</li>
     </ol>
     ${st.kind === 'xlsx' ? `<p class="muted small mk-lock">${icon('lock', 14)}${tr('The form’s locks (protected sheets, locked cells, password) are put back from the original when you save.', 'การล็อกของแบบฟอร์ม (ชีตที่ป้องกัน เซลล์ที่ล็อก รหัสผ่าน) จะถูกใส่กลับจากไฟล์ต้นฉบับเมื่อบันทึก')}</p>` : ''}
     <p class="muted small">${tr('Everyone who opens this file here edits the same copy.', 'ทุกคนที่เปิดไฟล์นี้จากที่นี่จะแก้ไขสำเนาเดียวกัน')}</p>
-    <p><button class="btn plain" data-back>${tr('Edit in this page instead', 'แก้ไขในหน้านี้แทน')}</button></p></section>`;
+    <p><button class="btn plain" data-back title="${esc(tr('Go back to editing the file in this page', 'กลับไปแก้ไขไฟล์ในหน้านี้'))}">${tr('Edit in this page instead', 'แก้ไขในหน้านี้แทน')}</button></p></section>`;
   $('[data-back]', el).onclick = () => { st.copy = ''; openOffice(el, { page: true }).catch((err) => errorBox(err.message, tr('Couldn’t open', 'เปิดไม่สำเร็จ'))); };
-  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
-    ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
-    <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
+  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl" title="${esc(tr('Download the file with your edits to this device', 'ดาวน์โหลดไฟล์พร้อมการแก้ไขลงเครื่องนี้'))}">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
+    ${allBtn()}<button class="btn" data-a="site" title="${esc(tr('Save your edits to the site and keep editing', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วแก้ต่อ'))}">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
+    <button class="btn primary" data-a="quit" title="${esc(tr('Save your edits to the site and go back to the organization page', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วกลับไปหน้าองค์กร'))}">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   side(el);
 }
@@ -584,7 +594,7 @@ async function toCard(f, prog) {
   const more = unlockedNow() ? { unlocked: unlockedNow() } : {}; // v2.19: logged by the server with the file
   if (!inCard()) { st.card = null; return upload(f, where, prog, more); }
   const out = await uploadToCard(f, where, st.slot, st.org, prog, more);
-  st.card = out.pitch || out.orgPitch ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
+  st.card = out.pitch || out.orgPitch || out.pre || out.orgPre ? out : await call('saveMarked', { org: st.org, slot: st.slot, file: out.file });
   keepCard(st.card);
   cardData(document.querySelector('.markup-page'), peek('org', { ref: st.org })); // the saved card at once
   return out.file;
@@ -793,8 +803,8 @@ function showPassed(el, who) {
   $('[data-retry]', el).onclick = () => reopen(el).catch((err) => errorBox(err.message));
 }
 function readOnlyActions(el) {
-  $('[data-actions]', el).innerHTML = `<button class="btn" data-view>${icon('eye', 16)}${esc(tr('View', 'ดู'))}</button>
-    <a class="btn" href="${esc(downloadUrl(st.id))}" download rel="noopener">${icon('download', 16)}${esc(tr('Download', 'ดาวน์โหลด'))}</a>`;
+  $('[data-actions]', el).innerHTML = `<button class="btn" data-view title="${esc(tr('Open the file to read it', 'เปิดไฟล์เพื่ออ่าน'))}">${icon('eye', 16)}${esc(tr('View', 'ดู'))}</button>
+    <a class="btn" href="${esc(downloadUrl(st.id))}" download rel="noopener" title="${esc(tr('Download the file to this device', 'ดาวน์โหลดไฟล์ลงเครื่องนี้'))}">${icon('download', 16)}${esc(tr('Download', 'ดาวน์โหลด'))}</a>`;
   $('[data-actions]', el).onclick = (e) => {
     if (e.target.closest('[data-view]')) openPreview({ preview: previewUrl(st.id), view: viewUrl(st.id), dl: downloadUrl(st.id), title: st.name });
   };
@@ -822,7 +832,7 @@ addEventListener('pagehide', () => {
 
 // The saved file to the organization tab; if no tab took it, say so and offer to send it again.
 async function hand(el, file) {
-  const msg = { org: st.org, slot: st.slot, file, pitch: st.card?.pitch, orgPitch: st.card?.orgPitch };
+  const msg = { org: st.org, slot: st.slot, file, pitch: st.card?.pitch, orgPitch: st.card?.orgPitch, pre: st.card?.pre, orgPre: st.card?.orgPre };
   if (st.card) { // saved into its card already: an organization page open in another tab only shows it (no waiting)
     sendMarked(msg);
     toast(tr('Saved into the card', 'บันทึกลงในการ์ดแล้ว'));

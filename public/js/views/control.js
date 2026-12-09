@@ -3,6 +3,8 @@
 //    Empty link = no tab.
 // 1. Required / Not required for each feedback question (Settings tab, key "Required"). Required questions get a *
 //    on the form and decide when a project counts as finished.
+//    v2.21 adds two: "Project marked finished" and "Correct Excel file marked finished" (the organization's box,
+//    counted for each of its projects). Both default to Not required.
 // 2. Every line of site text in English and Thai (Texts tab). The list is read from the site's own code: each
 //    tr('English', 'ไทย') is one line, keyed by its built-in English. An edit left equal to the built-in line is not
 //    stored, so the line follows the code again. Marks like {n} stand for values and must stay. Lines are split into
@@ -31,6 +33,8 @@ const SOURCES = [
   ['js/ui.js', () => tr('Windows and messages', 'หน้าต่างและข้อความ')],
   ['js/print.js', () => tr('Print', 'พิมพ์')],
   ['js/api.js', () => tr('Uploads', 'การอัปโหลด')],
+  ['js/rename.js', () => tr('Project cards', 'การ์ดโครงการ')],
+  ['js/carry.js', () => tr('Project cards', 'การ์ดโครงการ')],
 ];
 const TR = /\btr\(\s*'((?:[^'\\]|\\.)*)'\s*,\s*'((?:[^'\\]|\\.)*)'/g;
 const unq = (x) => x.replace(/\\(.)/g, '$1');

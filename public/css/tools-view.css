@@ -9,7 +9,7 @@
 .vt-pages button:disabled { opacity: .4; cursor: default; }
 .vt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .vt-zoom { display: inline-grid; grid-template-columns: 40px minmax(56px, 1fr) 40px; gap: 4px; }
-.vt-acts { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 40px; gap: 4px; }
+.vt-acts { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(40px, auto); gap: 4px; } /* auto: Delete keeps its side margins (below) without covering Full screen */
 /* Download format menu (Excel): opens under the bar's Download button, also in full screen. */
 .vt-menu { position: fixed; z-index: 1000; display: grid; box-sizing: border-box; min-width: 220px; max-width: min(320px, calc(100vw - 16px)); padding: 6px; border-radius: 12px; }
 .vt-menu[hidden] { display: none; }

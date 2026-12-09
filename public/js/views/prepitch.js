@@ -3,10 +3,16 @@
 // Drive when picked; Save writes the row and the server logs every changed field in PrePitch_Log.
 // Top of the tab: the organization's Budget proposal form (.xlsx) from the submission (v2.4), preview + download,
 // and under it a feedback box on that form (v2.7): a note + one file, saved with its own Save, logged like the cards.
+// Edit (v2.21, back on Pre-pitch): the submitted PDF / .docx / budget form opens in the site's editor; Save puts the
+// result into this card's feedback file of that kind (the answer becomes No) or the budget-form box, at once.
+// Carry on to Pitching (v2.21): a card's saved .docx / PDF (its feedback file, else the newest in Documents) and the
+// box's saved .xlsx are copied into the Pitching slot of the same kind (carryToPitching in Code.gs), to mark up there.
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, num2, dialog, errorBox, busy } from '../ui.js';
-import { save as send, upload, forget } from '../api.js';
-import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice } from '../project.js';
+import { save as send, upload, forget, call } from '../api.js';
+import { renameHook } from '../rename.js';
+import { carry, carryBtns } from '../carry.js';
+import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked, editBtn } from '../project.js';
 import { ORGS } from '../masterdata.js';
 
 let st = null; // { el, d, can, form: { ref: working copy }, box: budget-form feedback working copy }
@@ -34,6 +40,7 @@ export async function saveAll() { for (const p of unsaved()) await (p.ref === 'f
 export function render(el, d, ctx, restored = null) {
   st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, restored?.parts?.[p.ref] || pick(d.pre[p.ref] || blank)])),
     box: restored?.box || pickBox(d.orgPre) };
+  renameHook(() => [st.d, st.form, st.box], () => st.ctx.persist?.()); // v2.21: Rename on the file chips
   el.innerHTML = `<div class="notice blue">${icon('alert', 18)}<span>${tr('This section is for your own notes. You don’t have to fill it in.', 'ส่วนนี้มีไว้สำหรับจดบันทึกของคุณเอง ไม่จำเป็นต้องกรอก')}</span></div>${budgetForm(d)}${d.projects.map(card).join('')}`;
   el.oninput = (e) => { onInput(e); marks(); };
   el.onchange = async (e) => { await onChange(e); marks(); };
@@ -99,18 +106,19 @@ function budgetForm(d) {
   const src = d.org?.budgetForm || '';
   return `<section class="group budget-form"><div class="row"><span class="grow"><b>${tr('Budget proposal form (.xlsx)', 'แบบฟอร์มรายการงบประมาณ (.xlsx)')}</b>
     <small class="muted">${src ? tr('One per organization, from the submission', 'หนึ่งไฟล์ต่อองค์กร จากการส่งข้อมูล') : tr('No file submitted', 'ยังไม่มีไฟล์ที่ส่งเข้ามา')}</small></span>
-    ${dlBtn(src, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ'))}</div>
+    ${dlBtn(src, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ'))}${st.can ? editBtn(src, { org: orgRef(), slot: 'form', kind: 'xlsx', master: src }) : ''}</div>
     <div class="fb bform"><h4>${tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ')}</h4>
       <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-box="note" maxlength="5000" ${st.can ? '' : 'disabled'}>${esc(st.box.note)}</textarea></div>
       <div class="field"><label>${tr('Feedback file', 'ไฟล์ข้อเสนอแนะ')}</label><div data-slot="box">${boxSlot()}</div></div>
-      <div class="actions"><span class="muted small" data-box-saved>${savedLine(d.orgPre)}</span>${st.can ? `<button class="btn primary" data-save-box>${tr('Save', 'บันทึก')}</button>` : ''}</div>
+      <div class="actions"><span class="muted small" data-box-saved>${savedLine(d.orgPre)}</span><span data-carry-box>${carryHere(null)}</span>${st.can ? `<button class="btn primary" data-save-box>${tr('Save', 'บันทึก')}</button>` : ''}</div>
     </div></section>`;
 }
 
 // The budget-form feedback file: .xlsx, .xls, .docx or PDF.
 function boxSlot() {
   const f = st.box.file;
-  return `<div class="upl">${fileChip(f, { unsaved: !!f && f.id !== st.d.orgPre?.file?.id })}${st.can ? `<label class="btn">${icon('upload', 16)}${f ? tr('Replace', 'เปลี่ยนไฟล์') : tr('Upload feedback file', 'อัปโหลดไฟล์ข้อเสนอแนะ')}
+  const edit = f && f.id === st.d.orgPre?.file?.id && st.can ? editBtn(f, { org: orgRef(), slot: 'form', plain: true, master: st.d.org?.budgetForm }) : '';
+  return `<div class="upl">${fileChip(f, { unsaved: !!f && f.id !== st.d.orgPre?.file?.id, rename: st.can })}${edit}${st.can ? `<label class="btn">${icon('upload', 16)}${f ? tr('Replace', 'เปลี่ยนไฟล์') : tr('Upload feedback file', 'อัปโหลดไฟล์ข้อเสนอแนะ')}
     <input type="file" hidden accept=".xlsx,.xls,.docx,.pdf" data-up="box"></label>` : ''}${f && st.can ? `<button type="button" class="btn plain" data-box-clear>${tr('Remove', 'นำออก')}</button>` : ''}</div>${st.can ? capNote('.xlsx / .xls / .docx / PDF') : ''}`;
 }
 
@@ -129,11 +137,21 @@ async function saveBox() {
   const line = $('[data-box-saved]', st.el);
   if (line) line.innerHTML = savedLine(out.orgPre);
   const bs = $('[data-slot="box"]', st.el); if (bs) bs.innerHTML = boxSlot();
+  const cb = $('[data-carry-box]', st.el); if (cb) cb.innerHTML = carryHere(null);
   marks();
   st.ctx.persist?.();
   return out;
 }
 const orgRef = () => (st.d.projects[0]?.ref || '').replace(/-P\d+$/, '');
+
+// ---------- Carry on to Pitching (v2.21): js/carry.js ----------
+const carryHere = (ref) => carryBtns(st.d, ref, { can: st.can, on: phaseOn(st.d, 'pitching') });
+async function carryFrom(kind, ref) {
+  const out = await carry(st.d, { ref, org: orgRef(), kind }); if (!out) return;
+  st.ctx.persist?.();
+  sendMarked({ org: orgRef(), slot: out.slot, file: out.file, pitch: out.pitch, orgPitch: out.orgPitch }); // an open Pitching tab elsewhere
+  toast(tr('Carried to Pitching — open the Pitching tab to edit it', 'ส่งต่อไปขั้นนำเสนอแล้ว — เปิดแท็บการนำเสนอเพื่อแก้ไข'));
+}
 
 function card(p) {
   const f = st.form[p.ref];
@@ -141,14 +159,14 @@ function card(p) {
   const dis = st.can ? '' : 'disabled';
   const yn = (k) => `<div class="seg" role="radiogroup">${['Yes', 'No'].map((v) => `<label><input type="radio" name="${k}-${esc(p.ref)}" value="${v}" data-k="${k}Ok" ${f[`${k}Ok`] === v ? 'checked' : ''} ${dis}><span>${v === 'Yes' ? tr('Yes', 'ใช่') : tr('No', 'ไม่')}</span></label>`).join('')}</div>`;
   return `<section class="group pcard" data-ref="${esc(p.ref)}">
-    ${cardTop(p, [[tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอ'), p.budget]], `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}`)}
+    ${cardTop(p, [[tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอ'), p.budget]], `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${st.can ? editBtn(p.pdf, { org: orgRef(), slot: `pre:${p.ref}:pdf`, kind: 'pdf', master: p.pdf }) : ''}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}${st.can ? editBtn(p.docx, { org: orgRef(), slot: `pre:${p.ref}:docx`, kind: 'docx', master: p.docx }) : ''}`)}
     <div class="fb"><h4>${tr('Note', 'บันทึก')}</h4>
       <div class="field"><label>${tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ')}</label><input type="text" inputmode="decimal" data-k="approvedBudget" value="${esc(moneyBox(f.approvedBudget))}" placeholder="0.00" ${dis}></div>
       <div class="field"><label>${tr('Approved project .docx?', 'อนุมัติไฟล์โครงการ .docx?')}</label><div>${yn('docx')}<div data-slot="docx">${slot(p.ref, 'docx')}</div></div></div>
       <div class="field"><label>${tr('Approved project PDF?', 'อนุมัติไฟล์โครงการ PDF?')}</label><div>${yn('pdf')}<div data-slot="pdf">${slot(p.ref, 'pdf')}</div></div></div>
       <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-k="note" maxlength="5000" ${dis}>${esc(f.note)}</textarea></div>
       <div class="field"><label>${tr('Documents', 'เอกสาร')}</label><div data-docs>${docs(p.ref)}</div></div>
-      ${st.can ? `<div class="actions"><span class="muted small" data-saved>${savedLine(saved)}</span><button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button></div>`
+      ${st.can ? `<div class="actions"><span class="muted small" data-saved>${savedLine(saved)}</span><span data-carry>${carryHere(p.ref)}</span><button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button></div>`
     : `<div class="actions"><span class="muted small">${savedLine(saved)}</span></div>`}
     </div></section>`;
 }
@@ -163,7 +181,9 @@ function slot(ref, k) {
   const file = f[`${k}File`];
   const isNew = !!file && file.id !== st.d.pre[ref]?.[`${k}File`]?.id;
   const label = k === 'docx' ? tr('Upload feedback .docx', 'อัปโหลดไฟล์ข้อเสนอแนะ .docx') : tr('Upload feedback PDF', 'อัปโหลดไฟล์ข้อเสนอแนะ PDF');
-  return `<div class="upl">${fileChip(file, { unsaved: isNew })}${st.can ? `<label class="btn">${icon('upload', 16)}${file ? tr('Replace', 'เปลี่ยนไฟล์') : esc(label)}
+  const proj = st.d.projects.find((x) => x.ref === ref) || {};
+  const edit = file && !isNew && st.can ? editBtn(file, { org: orgRef(), slot: `pre:${ref}:${k}`, kind: k, plain: true, master: k === 'pdf' ? proj.pdf : proj.docx }) : '';
+  return `<div class="upl">${fileChip(file, { unsaved: isNew, rename: st.can })}${edit}${st.can ? `<label class="btn">${icon('upload', 16)}${file ? tr('Replace', 'เปลี่ยนไฟล์') : esc(label)}
     <input type="file" hidden accept="${k === 'docx' ? '.docx' : '.pdf'}" data-up="${k}"></label>` : ''}
     </div>${st.can ? capNote(k === 'docx' ? '.docx' : 'PDF') : ''}`;
 }
@@ -172,7 +192,7 @@ function slot(ref, k) {
 function docs(ref) {
   const list = st.form[ref].docs;
   const fresh = new Set(newFiles(list, st.d.pre[ref]?.docs).map((f) => f.id));
-  return `<div class="upl">${list.map((f, i) => `${fileChip(f, { unsaved: fresh.has(f.id) })}${st.can ? `<button type="button" class="icon-btn" data-rm-doc="${i}" title="${esc(tr('Remove from list', 'นำออกจากรายการ'))}">${icon('x', 16)}</button>` : ''}`).join('')}
+  return `<div class="upl">${list.map((f, i) => `${fileChip(f, { unsaved: fresh.has(f.id), rename: st.can })}${st.can && !fresh.has(f.id) ? editBtn(f, { org: orgRef(), slot: `doc:${ref}:${f.id}`, plain: true, master: f }) : ''}${st.can ? `<button type="button" class="icon-btn" data-rm-doc="${i}" title="${esc(tr('Remove from list', 'นำออกจากรายการ'))}">${icon('x', 16)}</button>` : ''}`).join('')}
     ${!list.length && !st.can ? '<span class="muted">—</span>' : ''}
     ${st.can ? `<label class="btn">${icon('upload', 16)}${tr('Upload .docx or PDF', 'อัปโหลด .docx หรือ PDF')}<input type="file" hidden multiple accept=".docx,.pdf" data-up-docs></label>` : ''}</div>${st.can ? capNote('.docx / PDF') : ''}`;
 }
@@ -258,6 +278,7 @@ async function save(ref) {
     $('[data-saved]', sec).innerHTML = savedLine(out.pre);
     ['docx', 'pdf'].forEach((k) => { const x = $(`[data-slot="${k}"]`, sec); if (x) x.innerHTML = slot(ref, k); });
     const dx = $('[data-docs]', sec); if (dx) dx.innerHTML = docs(ref);
+    const cx = $('[data-carry]', sec); if (cx) cx.innerHTML = carryHere(ref);
   }
   marks();
   forget('boot'); // list counts
@@ -283,6 +304,8 @@ function savedWindow(ref) {
 }
 
 async function onClick(e) {
+  const cy = e.target.closest('[data-carry-kind]');
+  if (cy) { cy.disabled = true; try { await carryFrom(cy.dataset.carryKind, cy.closest('.pcard')?.dataset.ref || null); } catch (err) { await errorBox(err.message); } cy.disabled = false; return; }
   if (e.target.closest('[data-box-clear]')) { st.box.file = null; $('[data-slot="box"]', st.el).innerHTML = boxSlot(); return; }
   const bb = e.target.closest('[data-save-box]');
   if (bb) {

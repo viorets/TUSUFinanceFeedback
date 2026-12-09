@@ -3,12 +3,13 @@
 // as a zip (JSZip) and only word/document.xml changes, so styles, headers, footers, images and page layout stay as
 // they were. Only the changed characters are rewritten, so the rest of a paragraph keeps its bold, colours and fonts.
 // New text takes the font and size of the text before it; typed into the document (not a text box) it is in the
-// feedback colour (TYPED, v2.16.4), and it is written into the file as it is typed, so it shows in that colour at once.
+// feedback colour (TYPED, v2.16.4; v2.21: the site's default text colour), and it is written into the file as it is typed, so it shows in that colour at once.
 // The toolbar sets the font, size and colour of selected text, and adds text boxes, lines and arrows (Word shapes);
 // shapes and text boxes already in the file are shown, can be moved or deleted, and their text edited.
 // The text is shown in pages with each page's header and footer (typing there keeps the file's format), and page
 // numbers can be added (Word fields). New text: Markup (the feedback colour, TYPED) or Edit (the format of the text
 // before it). Pages, headers and footers and page numbers come from TUSU Finance Team Tools' Word editor.
+import { fullScreen, iconBtn, ICON } from './view-tools.js';
 const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -19,6 +20,45 @@ const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const SVG = 'http://www.w3.org/2000/svg';
 const THAI = /[฀-๿]/;
+// Word's widow/orphan control when a file doesn't say (checked against Word's own page breaks).
+const WIDOW_DEFAULT = true;
+const GRAPH = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'grapheme' }) : null;
+// v2.21 page breaks: Word's single line height for a font, as [ascent, descent, leading] in em. Word lays out lines with
+// the font's Windows metrics (usWinAscent/usWinDescent) plus the extra of its hhea line gap, not with the browser's.
+// Read from the fonts' files. A font not listed: measured in the browser; not installed: Arial's (Latin) or Browallia
+// New's (Thai), what Word on Windows used for a missing Arial Unicode MS.
+const WORD_METRICS = {
+  Arial: [0.905, 0.212, 0.033], Calibri: [0.952, 0.269, 0], Cambria: [0.95, 0.222, 0], 'Times New Roman': [0.891, 0.216, 0.042],
+  Tahoma: [1.0, 0.207, 0], Verdana: [1.005, 0.21, 0], Georgia: [0.917, 0.219, 0], 'Segoe UI': [1.079, 0.251, 0],
+  'Leelawadee UI': [1.079, 0.251, 0], Leelawadee: [0.957, 0.239, 0], 'Cordia New': [0.898, 0.488, 0], CordiaUPC: [0.898, 0.488, 0],
+  'Angsana New': [0.941, 0.41, 0], AngsanaUPC: [0.941, 0.41, 0], 'Browallia New': [0.864, 0.385, 0], BrowalliaUPC: [0.864, 0.385, 0],
+  EucrosiaUPC: [0.839, 0.385, 0], FreesiaUPC: [0.838, 0.361, 0], DilleniaUPC: [0.885, 0.42, 0], IrisUPC: [0.838, 0.427, 0],
+  JasmineUPC: [0.748, 0.309, 0], KodchiangUPC: [0.699, 0.284, 0], LilyUPC: [0.698, 0.255, 0],
+  'TH Sarabun New': [0.844, 0.457, 0.03], 'TH SarabunPSK': [0.85, 0.46, 0], 'TH Sarabun PSK': [0.85, 0.46, 0], Sarabun: [1.286, 0.567, 0],
+  'Noto Sans Thai': [1.061, 0.45, 0], 'LINE Seed Sans TH': [1.144, 0.44, 0],
+  Symbol: [1.005, 0.22, 0], Wingdings: [0.899, 0.211, 0], 'Courier New': [0.833, 0.3, 0], // list bullets
+};
+const metricCache = new Map(); let mctx = null;
+function wordMetric(font, thai) {
+  if (WORD_METRICS[font]) return WORD_METRICS[font];
+  const key = `${font}|${thai}`; if (metricCache.has(key)) return metricCache.get(key);
+  mctx ||= document.createElement('canvas').getContext('2d');
+  let m = WORD_METRICS[thai ? 'Browallia New' : 'Arial'];
+  const probe = 'mmmmmmmmmmlli กขคฐ';
+  const installed = font && ['monospace', 'serif'].some((g) => { mctx.font = `72px ${g}`; const w0 = mctx.measureText(probe).width; mctx.font = `72px "${font}", ${g}`; return mctx.measureText(probe).width !== w0; });
+  if (installed) { mctx.font = `100px "${font}"`; const t = mctx.measureText(thai ? 'กฐ' : 'Hg'); if (t.fontBoundingBoxAscent) m = [t.fontBoundingBoxAscent / 100, t.fontBoundingBoxDescent / 100, 0]; }
+  metricCache.set(key, m); return m;
+}
+// An "auto" (multiple) line spacing as Word lays it out: the tallest ascent + descent + leading of the paragraph's
+// fonts, times line/240, in pt. fonts: [[name, size pt, thai]]. marker: a list bullet's [name, size]: where it is taller
+// than the text, Word adds the difference once (not multiplied), as its PDFs of list paragraphs show.
+function autoLine(fonts, line, marker) {
+  let a = 0, d = 0, g = 0;
+  for (const [f, size, thai] of fonts) { const [fa, fd, fg] = wordMetric(f, thai); a = Math.max(a, fa * size); d = Math.max(d, fd * size); g = Math.max(g, fg * size); }
+  let extra = 0;
+  if (marker) { const [ma, md] = wordMetric(marker[0], false); extra = Math.max(0, ma * marker[1] - a) + Math.max(0, md * marker[1] - d); }
+  return `${((a + d + g) * line / 240 + extra).toFixed(2)}pt`;
+}
 const HIGHLIGHT = { darkYellow: '#808000', lightGray: '#d3d3d3', darkGray: '#a9a9a9' }; // the rest are CSS colour names
 const EMU = 9525; // drawing units per screen pixel (96 dpi)
 // Fonts offered (after the ones the file uses). The page and Word show a font only where it is installed; LINE Seed
@@ -94,6 +134,7 @@ function styleReader(stylesXml, themeXml, numberingXml) {
   function pProps(pPr) {
     const o = {}; if (!pPr) return o;
     const jc = kid(pPr, 'jc'); if (jc) o.jc = val(jc);
+    for (const k of ['keepNext', 'keepLines', 'widowControl', 'contextualSpacing']) { const e = kid(pPr, k); if (e) o[k] = on(e); } // v2.21: page breaks
     const sp = kid(pPr, 'spacing');
     if (sp) { for (const k of ['before', 'after', 'line']) { const v = attr(sp, k); if (v) o[k] = +v; } if (attr(sp, 'lineRule')) o.lineRule = attr(sp, 'lineRule'); }
     const ind = kid(pPr, 'ind');
@@ -124,15 +165,31 @@ function styleReader(stylesXml, themeXml, numberingXml) {
   const base = { r: rProps(kid(kid(dd, 'rPrDefault'), 'rPr')), p: pProps(kid(kid(dd, 'pPrDefault'), 'pPr')) };
   const memo = new Map();
   function style(id) {
-    if (!id || !styles.has(id)) return { r: {}, p: {}, borders: false };
+    if (!id || !styles.has(id)) return { r: {}, p: {}, edges: {} };
     if (memo.has(id)) return memo.get(id);
-    memo.set(id, { r: {}, p: {}, borders: false }); // a style based on itself stops here
+    memo.set(id, { r: {}, p: {}, edges: {} }); // a style based on itself stops here
     const s = styles.get(id); const parent = style(val(kid(s, 'basedOn')));
-    const tb = kid(kid(s, 'tblPr'), 'tblBorders');
-    const out = { r: { ...parent.r, ...rProps(kid(s, 'rPr')) }, p: { ...parent.p, ...pProps(kid(s, 'pPr')) }, borders: tb ? hasBorder(tb) : parent.borders };
+    const out = { r: { ...parent.r, ...rProps(kid(s, 'rPr')) }, p: { ...parent.p, ...pProps(kid(s, 'pPr')) }, edges: { ...parent.edges, ...borderSides(kid(kid(s, 'tblPr'), 'tblBorders')) } };
     memo.set(id, out); return out;
   }
-  const hasBorder = (tb) => [...tb.children].some((b) => !['nil', 'none'].includes(val(b)));
+  // Table borders (v2.21), side by side: { top, bottom, left, right, insideH, insideV }, each { w (pt), style, color }
+  // or null (nil / none). A side the element leaves out is not in the object, so the style below it still counts.
+  const THEME = { text1: 'tx1', text2: 'tx2', background1: 'bg1', background2: 'bg2', hyperlink: 'hlink', followedHyperlink: 'folHlink' };
+  const DASH = { dotted: 'dotted', dashed: 'dashed', dashSmallGap: 'dashed', dotDash: 'dashed', dotDotDash: 'dotted', double: 'double', triple: 'double' };
+  function edge(e) {
+    const v = val(e); if (!v || v === 'nil' || v === 'none') return null;
+    const theme = attr(e, 'themeColor'); const c = attr(e, 'color');
+    const color = (theme && scheme[THEME[theme] || theme]) || (c && c !== 'auto' ? `#${c}` : '#000');
+    const style = DASH[v] || 'solid';
+    return { w: Math.max(style === 'double' ? 2.25 : 0.25, (+attr(e, 'sz') || 4) / 8), style, color };
+  }
+  function borderSides(b) {
+    const o = {}; if (!b) return o;
+    for (const [side, alt] of [['top'], ['bottom'], ['left', 'start'], ['right', 'end'], ['insideH'], ['insideV']]) {
+      const e = kid(b, side) || (alt && kid(b, alt)); if (e) o[side] = edge(e);
+    }
+    return o;
+  }
 
   // Lists (numbering.xml): a paragraph's numId points to a list definition; each level has a number format, the
   // marker text ("%1.") and its own indent. Each numId counts on its own (checked against Word).
@@ -161,8 +218,57 @@ function styleReader(stylesXml, themeXml, numberingXml) {
       return { p: lv ? { ...base.p, ...st.p, ...lv.p, ...own } : merged, r: { ...base.r, ...st.r }, level: lv, ilvl: merged.ilvl || 0 };
     },
     run(r, paraR) { const rPr = kid(r, 'rPr'); return { ...paraR, ...style(val(kid(rPr, 'rStyle'))).r, ...rProps(rPr) }; },
-    tableBorders(tbl) { const tblPr = kid(tbl, 'tblPr'); const tb = kid(tblPr, 'tblBorders'); return tb ? hasBorder(tb) : style(val(kid(tblPr, 'tblStyle'))).borders; },
+    // The table's sides: its style (and the styles it is based on), then its own tblBorders, side by side.
+    tableEdges(tbl) { const tblPr = kid(tbl, 'tblPr'); return { ...style(val(kid(tblPr, 'tblStyle'))).edges, ...borderSides(kid(tblPr, 'tblBorders')) }; },
+    cellEdges(tc) { return borderSides(kid(kid(tc, 'tcPr'), 'tcBorders')); },
   };
+}
+
+// Table borders (v2.21; before, one yes/no for the whole table, and cell borders were not read). rows: per table row,
+// its cells as { tc, td, c (first grid column), span, cont (rest of a vertical merge) }. Each cell takes the table's
+// outer side or its inside line by where it sits, then its own tcBorders. Where two cells share a line the heavier
+// one wins, and both cells get it. Lines go into CSS variables (office-edit.css): a collapsed table draws all four
+// sides; the paged view (separate borders, rows moved between pages) draws right and bottom, plus the left of the
+// first cell, and the top of the first row and of a row that starts a page.
+const css = (e) => (e ? `${e.w}pt ${e.style} ${e.color}` : 'none');
+const heavier = (a, b) => (!a ? b : !b ? a : b.w > a.w ? b : a);
+// Column widths (v2.21): Word lays a table out on its grid (w:tblGrid, in twips; 15 twips = 1 px), so the columns get
+// those widths even when the cells give none (Google Docs exports only the grid). The table's own width (w:tblW) wins
+// when set; otherwise it is the grid's total. Only the table's direct grid is read, not a tracked change's old grid.
+function sizeTable(tbl, table) {
+  const cols = kids(kid(tbl, 'tblGrid'), 'gridCol').map((g) => (parseFloat(attr(g, 'w')) || 0) / 15);
+  const total = cols.reduce((a, b) => a + b, 0);
+  if (!total) return false;
+  const cg = document.createElement('colgroup');
+  for (const w of cols) { const col = document.createElement('col'); col.style.width = `${w}px`; cg.append(col); }
+  table.prepend(cg);
+  const tblPr = kid(tbl, 'tblPr'); const tw = kid(tblPr, 'tblW'); const n = parseFloat(attr(tw, 'w')) || 0;
+  const type = attr(tw, 'type');
+  table.style.width = type === 'dxa' && n ? `${n / 15}px` : type === 'pct' && n ? (/%/.test(attr(tw, 'w')) ? attr(tw, 'w') : `${n / 50}%`) : `${total}px`;
+  table.style.tableLayout = 'fixed';
+  const ind = kid(tblPr, 'tblInd'); if (attr(ind, 'type') === 'dxa' && parseFloat(attr(ind, 'w'))) table.style.marginLeft = `${parseFloat(attr(ind, 'w')) / 15}px`;
+  return true;
+}
+function drawBorders(rows, t, cellEdges) {
+  const cols = Math.max(1, ...rows.map((r) => r.reduce((n, x) => Math.max(n, x.c + x.span), 0)));
+  const last = rows.length - 1;
+  for (const [ri, r] of rows.entries()) {
+    for (const x of r) {
+      const own = cellEdges(x.tc);
+      const side = (k, outer, inner) => (k in own ? own[k] : outer ? t[k] ?? null : t[inner] ?? null);
+      x.e = { top: side('top', ri === 0, 'insideH'), bottom: side('bottom', ri === last, 'insideH'), left: side('left', x.c === 0, 'insideV'), right: side('right', x.c + x.span >= cols, 'insideV') };
+    }
+  }
+  const at = (r, c) => r?.find((x) => c >= x.c && c < x.c + x.span);
+  for (const [ri, r] of rows.entries()) {
+    for (const [i, x] of r.entries()) {
+      const next = r[i + 1];
+      if (next && next.c === x.c + x.span) x.e.right = next.e.left = heavier(x.e.right, next.e.left);
+      const below = at(rows[ri + 1], x.c);
+      if (below) x.e.bottom = below.e.top = below.cont ? null : heavier(x.e.bottom, below.e.top);
+    }
+  }
+  for (const r of rows) for (const x of r) for (const k of ['top', 'bottom', 'left', 'right']) x.td.style.setProperty(`--b${k[0]}`, css(x.e[k]));
 }
 
 // List markers: numbers in the level's format; bullets from symbol fonts shown as the matching Unicode character.
@@ -185,10 +291,23 @@ function formatNumber(n, fmt) {
 }
 const BULLETS = { '': '•', '': '▪', '': '➢', '': '✓', '': '❖', '': '◦', o: '◦' };
 
+// Alignment buttons (v2.21): w:jc values, with the PDF editor's icons.
+const alignSvg = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const JC = [
+  ['left', 'M4 6h16M4 10h10M4 14h16M4 18h10', 'Align left', 'ชิดซ้าย'],
+  ['center', 'M4 6h16M7 10h10M4 14h16M7 18h10', 'Centre', 'กึ่งกลาง'],
+  ['right', 'M4 6h16M10 10h10M4 14h16M10 18h10', 'Align right', 'ชิดขวา'],
+  ['both', 'M4 6h16M4 10h16M4 14h16M4 18h10', 'Justify', 'เต็มแนว'],
+  ['thaiDistribute', 'M4 6h16M4 10h16M4 14h16M4 18h16M7 21h2M11 21h2M15 21h2', 'Thai distributed', 'กระจายแบบไทย'],
+];
+// w:pPr children that come after w:jc in the schema: a new w:jc goes before the first of them (Word opens it without repair).
+const AFTER_JC = new Set(['textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'rPr', 'sectPr', 'pPrChange']);
 function paraCss(p) {
   const list = p.numId && p.numId !== '0';
   const s = [`margin:${pt(p.before || 0)} ${pt(p.right || 0)} ${pt(p.after || 0)} ${pt(p.left || (list ? 720 : 0))}`];
-  if (p.jc) s.push(`text-align:${{ both: 'justify', distribute: 'justify', start: 'left', end: 'right' }[p.jc] || p.jc}`);
+  if (p.jc) s.push(`text-align:${{ both: 'justify', distribute: 'justify', thaiDistribute: 'justify', lowKashida: 'justify', mediumKashida: 'justify', highKashida: 'justify', start: 'left', end: 'right' }[p.jc] || p.jc}`);
+  // v2.21: Thai distributed spreads between letters in Word; a browser that knows text-justify does too, others at spaces
+  if (p.jc === 'thaiDistribute' || p.jc === 'distribute') s.push('text-justify:inter-character');
   // A list paragraph's marker hangs in the indent (::before); its text starts at the left indent.
   if (list) s.push(`--hang:${pt(p.hanging || 360)}`);
   else if (p.firstLine) s.push(`text-indent:${pt(p.firstLine)}`); else if (p.hanging) s.push(`text-indent:-${pt(p.hanging)}`);
@@ -214,7 +333,12 @@ function runCss(r, thai) {
 
 // Opens the editor in `root`. bytes: the .docx (ArrayBuffer); t(en, th): translates labels. Resolves
 // { isDirty(), save() }; save() resolves the edited .docx as an ArrayBuffer.
-export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
+// defaults (v2.21, the site's admin console "Markup Defaults"): { font, size, textColor, shapeColor }. Typed text
+// (Markup), new text boxes and Apply default style take the font / size / text colour; new lines and arrows the shape
+// colour. Without it (Finance Team Tools) the constants above are used.
+export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {} } = {}) {
+  const okHex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : null);
+  const D = { font: defaults.font || BOX.font, size: +defaults.size || BOX.size, color: okHex(defaults.textColor) || TYPED, shape: okHex(defaults.shapeColor) || SHAPE.color };
   const JSZip = await loadJSZip();
   let zip;
   try { zip = await JSZip.loadAsync(bytes.slice(0)); } catch { zip = null; }
@@ -281,14 +405,17 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     const mark = items[i]?.marker ?? (lv ? marker(lv, ilvl) : null); // a redrawn paragraph keeps its number
     if (mark) { div.classList.add('de-li'); div.dataset.marker = mark; if (lv?.r.b) div.style.setProperty('--mark-weight', 'bold'); }
     items[i] = { p, div, text: null, marker: mark }; // taken before the runs: a text box inside gets the next number
+    const fonts = []; // v2.21: the fonts on the paragraph's lines, for Word's line height
     for (const r of p.getElementsByTagNameNS(W, 'r')) {
       if (ancestor(r, 'p') !== p || ancestor(r, 'del') || inFallback(r)) continue;
       const rp = st.run(r, pr);
       const text = [...r.children].filter(isPiece).map(pieceText).join('');
+      if (THAI.test(text)) fonts.push([rp.cs || rp.ascii, (rp.szCs ?? rp.sz) || 11, true]);
+      if (/[^\s฀-๿]/.test(text)) fonts.push([rp.ascii || rp.cs, rp.sz || 11, false]);
       let span = null;
       for (const c of r.children) {
         if (isPiece(c)) {
-          if (!span) { span = document.createElement('span'); span.style.cssText = runCss(rp, THAI.test(text)); div.append(span); }
+          if (!span) { span = document.createElement('span'); span.style.cssText = runCss(rp, THAI.test(text)); span._font = THAI.test(text) ? [rp.cs || rp.ascii, (rp.szCs ?? rp.sz) || 11, true] : [rp.ascii || rp.cs, rp.sz || 11, false]; div.append(span); }
           span.textContent += pieceText(c);
         } else if (c.localName === 'drawing' || (c.namespaceURI === MC && c.localName === 'AlternateContent')) {
           span = null;
@@ -298,26 +425,53 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
         }
       }
     }
+    // v2.21 "Don't add space between paragraphs of the same style" (List Paragraph has it): no space after when the next
+    // paragraph has the same style, none before when the previous one does
+    if (pp.contextualSpacing) {
+      const sid = (x) => val(kid(kid(x, 'pPr'), 'pStyle')) || '';
+      const sib = (dir) => { let x = p[dir]; while (x && !(x.namespaceURI === W && x.localName === 'p') && !(x.namespaceURI === W && x.localName === 'tbl')) x = x[dir]; return x?.localName === 'p' ? x : null; };
+      const prev = sib('previousElementSibling'); const next = sib('nextElementSibling');
+      if (next && sid(next) === sid(p)) div.style.marginBottom = '0';
+      if (prev && sid(prev) === sid(p)) div.style.marginTop = '0';
+    }
+    // v2.21: the paragraph's base font is its first run's, so the line's strut is the same size as its text (a smaller
+    // base font made every line a pixel or so taller than line-height, and pages broke early)
+    const first = div.querySelector(':scope > span'); if (first) { div.style.fontFamily = first.style.fontFamily; div.style.fontSize = first.style.fontSize; }
+    let bullet = null;
+    if (mark) { const mr = st.run(kid(p, 'pPr'), pr); bullet = [lv?.r.ascii || mr.ascii, lv?.r.sz || mr.sz || 11]; } // its level's font, at the paragraph mark's size
+    // v2.21 (9 Dec): Word's "auto" spacing is per line: a line is as tall as the biggest font on it. Each run's span
+    // gets its own font's line height and the paragraph the first run's (the strut), so a few words in a bigger font
+    // (Markup's default style) make only their own lines taller, not the whole paragraph
+    if (!pp.lineRule || pp.lineRule === 'auto') {
+      const spans = [...div.querySelectorAll(':scope > span')].filter((x) => x._font);
+      div.style.lineHeight = autoLine([spans[0]?._font || (fonts[0] ?? [own.ascii || own.cs, own.sz || 11, false])], pp.line || 240, bullet);
+      for (const x of spans) x.style.lineHeight = autoLine([x._font], pp.line || 240);
+    }
     div.contentEditable = 'plaintext-only'; if (div.contentEditable !== 'plaintext-only') div.contentEditable = 'true';
     divOf.set(p, div);
     return div;
   }
   function renderTable(tbl) {
     const table = document.createElement('table');
-    table.className = `de-tbl${st.tableBorders(tbl) ? ' de-borders' : ''}`;
+    table.className = 'de-tbl';
     if (val(kid(kid(tbl, 'tblPr'), 'jc')) === 'center') table.style.margin = '0 auto';
+    const grid = [];
     for (const tr of kids(tbl, 'tr')) {
-      const row = table.insertRow();
+      const row = table.insertRow(); const cells = []; let c = +val(kid(kid(tr, 'trPr'), 'gridBefore')) || 0; grid.push(cells);
       for (const tc of kids(tr, 'tc')) {
         const tcPr = kid(tc, 'tcPr'); const td = row.insertCell();
         const span = +val(kid(tcPr, 'gridSpan')) || 1; if (span > 1) td.colSpan = span;
-        const vm = kid(tcPr, 'vMerge'); if (vm && val(vm) !== 'restart') td.classList.add('de-vcont'); // rest of a vertically merged cell
+        const vm = kid(tcPr, 'vMerge'); const cont = !!vm && val(vm) !== 'restart';
+        if (cont) td.classList.add('de-vcont'); // rest of a vertically merged cell
+        cells.push({ tc, td, c, span, cont }); c += span;
         const w = kid(tcPr, 'tcW'); if (attr(w, 'type') === 'dxa') td.style.width = `${+attr(w, 'w') / 15}px`;
         const fill = attr(kid(tcPr, 'shd'), 'fill'); if (fill && fill !== 'auto') td.style.background = `#${fill}`;
         const va = val(kid(tcPr, 'vAlign')); if (va) td.style.verticalAlign = va === 'center' ? 'middle' : va;
         renderBlock(tc, td);
       }
     }
+    sizeTable(tbl, table);
+    drawBorders(grid, st.tableEdges(tbl), st.cellEdges);
     return table;
   }
   function renderBlock(el, into) {
@@ -491,7 +645,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   function newShape(kind, g) {
     checkpoint();
     const id = nextId++; const name = { box: 'Text Box', line: 'Straight Connector', arrow: 'Straight Arrow Connector' }[kind];
-    const f = BOX.font; const sz = BOX.size * 2; const color = BOX.color.slice(1).toUpperCase();
+    const f = D.font; const sz = Math.round(D.size * 2); const color = D.color.slice(1).toUpperCase();
     const rPr = `<w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${f}" w:cs="${f}"/><w:color w:val="${color}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`;
     const ln = kind === 'box' ? '<a:noFill/><a:ln><a:noFill/></a:ln>'
       : `<a:ln w="${Math.round(lineWidth() * 12700)}"><a:solidFill><a:srgbClr val="${lineColor().slice(1).toUpperCase()}"/></a:solidFill>${kind === 'arrow' ? '<a:tailEnd type="triangle"/>' : ''}</a:ln>`;
@@ -537,14 +691,15 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       <div class="de-group" role="group" aria-label="${t('Text', 'ข้อความ')}">
         <select id="de-font" title="${t('Font of the selected text', 'แบบอักษรของข้อความที่เลือก')}">${fontList.length ? `<optgroup label="${t('In this file', 'ในไฟล์นี้')}">${fontList.map((f) => opt(f)).join('')}</optgroup><optgroup label="${t('More fonts', 'แบบอักษรอื่น')}">` : ''}${FONTS.map((f) => opt(f)).join('')}${fontList.length ? '</optgroup>' : ''}</select>
         <select id="de-size" title="${t('Size of the selected text (pt)', 'ขนาดของข้อความที่เลือก (pt)')}">${SIZES.map((n) => opt(n)).join('')}</select>
-        <label class="de-swatch" title="${t('Colour of the selected text', 'สีของข้อความที่เลือก')}">A <input type="color" id="de-color" value="${BOX.color}"></label>${presets('de-color')}
+        <label class="de-swatch" title="${t('Colour of the selected text', 'สีของข้อความที่เลือก')}">A <input type="color" id="de-color" value="${D.color}"></label>${presets('de-color')}
       </div>
+      <div class="de-group de-jc" role="group" aria-label="${t('Alignment', 'การจัดแนว')}">${JC.map(([v, d, en, th]) => `<button type="button" data-jc="${v}" aria-pressed="false" title="${t(`${en} (the paragraph with the cursor, or every selected paragraph)`, `${th} (ย่อหน้าที่มีเคอร์เซอร์ หรือทุกย่อหน้าที่เลือก)`)}" aria-label="${t(en, th)}">${alignSvg(d)}</button>`).join('')}</div>
       <div class="de-group" role="group" aria-label="${t('Insert', 'แทรก')}">
         <button type="button" data-tool="edit" aria-pressed="true" title="${t('Click text to edit it; click a shape to pick it', 'แตะข้อความเพื่อแก้ไข แตะรูปร่างเพื่อเลือก')}">${t('Edit', 'แก้ไข')}</button>
         <button type="button" data-tool="box" aria-pressed="false" title="${t('Drag on the page to add a text box', 'ลากบนหน้าเพื่อเพิ่มกล่องข้อความ')}">${t('Text box', 'กล่องข้อความ')}</button>
         <button type="button" data-tool="line" aria-pressed="false" title="${t('Drag to draw a line (Shift: 45° steps)', 'ลากเพื่อวาดเส้น (Shift: ทีละ 45°)')}">${t('Line', 'เส้น')}</button>
         <button type="button" data-tool="arrow" aria-pressed="false" title="${t('Drag to draw an arrow (Shift: 45° steps)', 'ลากเพื่อวาดลูกศร (Shift: ทีละ 45°)')}">${t('Arrow', 'ลูกศร')}</button>
-        <label class="de-swatch" title="${t('Line colour (also the border of a picked text box)', 'สีเส้น (และขอบของกล่องข้อความที่เลือก)')}"><svg width="14" height="14" aria-hidden="true"><path d="M2 12 12 2" stroke="currentColor" stroke-width="2"/></svg> <input type="color" id="de-lcolor" value="${SHAPE.color}"></label>${presets('de-lcolor')}
+        <label class="de-swatch" title="${t('Line colour (also the border of a picked text box)', 'สีเส้น (และขอบของกล่องข้อความที่เลือก)')}"><svg width="14" height="14" aria-hidden="true"><path d="M2 12 12 2" stroke="currentColor" stroke-width="2"/></svg> <input type="color" id="de-lcolor" value="${D.shape}"></label>${presets('de-lcolor')}
         <select id="de-lwidth" title="${t('Line width', 'ความหนาเส้น')}">${opt(0, t('No line', 'ไม่มีเส้น'))}${WIDTHS.map((w) => opt(w, `${w} pt`)).join('')}</select>
         <button type="button" id="de-del" disabled title="${t('Delete the picked shape (Delete key)', 'ลบรูปร่างที่เลือก (ปุ่ม Delete)')}">${t('Delete', 'ลบ')}</button>
       </div>
@@ -555,17 +710,23 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       </div>
       <div class="de-group de-emode" role="group" aria-label="${t('New text', 'ข้อความใหม่')}"><span class="de-cap" aria-hidden="true">${t('New text:', 'ข้อความใหม่:')}</span>
         <button type="button" data-emode="markup" aria-pressed="true" title="${t('Typed text in the feedback colour', 'ข้อความที่พิมพ์เป็นสีความเห็น')}">${t('Markup', 'มาร์กอัป')}</button><button type="button" data-emode="edit" aria-pressed="false" title="${t('Typed text takes the format of the text before it', 'ข้อความที่พิมพ์ใช้รูปแบบของข้อความก่อนหน้า')}">${t('Edit', 'แก้ไข')}</button>
+        <button type="button" id="de-apply" title="${t(`Default style (${D.font}, ${D.size} pt, ${D.color}): with a cursor, for what you type next; with text selected (or a text box picked), for that text`, `รูปแบบมาตรฐาน (${D.font} ${D.size} pt สี ${D.color}): ถ้ามีแค่เคอร์เซอร์ ใช้กับข้อความที่พิมพ์ต่อ ถ้าเลือกข้อความ (หรือเลือกกล่องข้อความ) ใช้กับข้อความนั้น`)}">${t('Apply default style', 'ใช้รูปแบบมาตรฐาน')}</button>
       </div>
       <div class="de-group" role="group" aria-label="${t('Page', 'หน้า')}">
         <button type="button" id="de-hf" aria-pressed="false" title="${t('Type in the headers and footers', 'พิมพ์ในหัวกระดาษและท้ายกระดาษ')}">${t('Header & footer', 'หัว/ท้ายกระดาษ')}</button><button type="button" id="de-pn" title="${t('Page numbers: format, first number, start and stop page', 'เลขหน้า: รูปแบบ เลขแรก หน้าเริ่มและหน้าสุดท้าย')}">${t('Page numbers', 'เลขหน้า')}</button>
-      </div>
+      ${iconBtn('de-full', t('Full screen', 'เต็มจอ'), ICON.full)}</div>
       <span class="oe-note" id="de-note">${EDIT_NOTE}</span>
     </div><div class="oe-scroll de-doc"></div></div>`;
   const $ = (id) => root.querySelector(`#${id}`);
+  // v2.21 (9 Dec): fonts of the file this device doesn't have: a note above the page (a Text box for comments)
+  import('./font-notice.js').then(async ({ missingFonts, fontNotice }) => {
+    const miss = await missingFonts([...fontsUsed]); if (miss.length && root.isConnected) root.querySelector('.de-doc')?.before(fontNotice(miss, 'docx', t));
+  }).catch(() => {});
+  fullScreen(root.querySelector('.oe'), 'de', 'oe-full', t); // v2.21: the editor fills the window (Esc leaves)
   $('de-lwidth').value = String(SHAPE.width);
   // The colour and width new lines and arrows take (v2.16.2): the person's last choice. Picking a shape only shows that
   // shape's own line (a text box: black, No line) while it is picked; it never becomes the drawing default.
-  const pen = { color: SHAPE.color, width: SHAPE.width };
+  const pen = { color: D.shape, width: SHAPE.width };
   const lineColor = () => pen.color;
   const lineWidth = () => pen.width;
   const note = (text) => { $('de-note').textContent = text; };
@@ -585,6 +746,18 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   fitWidth();
   new ResizeObserver(fitWidth).observe(scroller);
   const textOf = (div) => div.innerText.replace(/\n$/, '');
+  // v2.21: a paragraph redrawn (typing, formatting, Save) keeps its place on the page until the pages are laid out
+  // again, and the view stays where it is (the browser scrolled to the redrawn copy's unpaged position, a page or more off)
+  function swapPara(old, fresh) {
+    const sc = root.querySelector('.de-doc'); const top = sc?.scrollTop;
+    fresh.style.transform = old.style.transform;
+    const split = !!old.querySelector('.de-pgsp');
+    old.replaceWith(fresh);
+    // v2.21 (9 Dec): a paragraph split across two pages is split again now, not 120 ms later: in between it showed
+    // unsplit (running over the page gap), so it jumped back and forth with each key
+    if (split) paginate();
+    if (sc && sc.scrollTop !== top) sc.scrollTop = top;
+  }
   items.forEach((it) => { it.text = textOf(it.div); }); // read once the page is laid out
   shapes.forEach(draw);
   new ResizeObserver(() => { fitWidth(); layout(); }).observe(page); // images loading, edits that change heights
@@ -607,7 +780,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     const it = items[i]; const s = getSelection();
     const at = s.rangeCount && it.div.contains(s.focusNode) ? lenTo(it.div, s.focusNode, s.focusOffset) : null;
     commit(i); changed.delete(i);
-    const fresh = renderPara(it.p, i); it.div.replaceWith(fresh); fresh.classList.add('de-changed'); items[i].text = textOf(fresh);
+    const fresh = renderPara(it.p, i); swapPara(it.div, fresh); fresh.classList.add('de-changed'); items[i].text = textOf(fresh);
     if (at != null) { const r = document.createRange(); r.setStart(...pointAt(fresh, at)); r.collapse(true); s.removeAllRanges(); s.addRange(r); }
     layout();
   }
@@ -632,7 +805,8 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   function commit(i) {
     const it = items[i]; const text = textOf(it.div);
     const typed = setText(it.p, text);
-    if (markup && !it.div.closest('.de-shape')) for (const [s, e] of typed) for (const run of isolate(it.p, s, e)) SET.color(TYPED)(rPrOf(run));
+    const ty = typingStyle(it.div);
+    if (ty.color || ty.font || ty.size) for (const [s, e] of typed) for (const run of isolate(it.p, s, e)) { const rp = rPrOf(run); if (ty.font) SET.font(ty.font)(rp); if (ty.size) SET.size(ty.size)(rp); if (ty.color) SET.color(ty.color)(rp); }
     mergeRuns(it.p);
     pieces.set(it.p, collect(it.p));
     it.text = text; dirty = true;
@@ -765,6 +939,14 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   // ---------- text formatting ----------
   // The last text selection on the page is kept, as picking a font or colour takes the focus away from the page.
   let saved = null;
+  // v2.21 (9 Dec): the style of the next typed text, as in Word: a font, size or colour picked (or Apply default style)
+  // with only a cursor. Kept while typing on; a click in the page, an arrow key or another mode ends it.
+  let pend = null;
+  // Markup: typed text in the admin's default colour (and font and size, when the site gives them); in a text box
+  // only what was picked. Then the picked style on top.
+  const typingStyle = (div) => ({ ...(markup && !div.closest('.de-shape') ? { color: D.color, ...(defaults.font ? { font: D.font, size: D.size } : {}) } : {}), ...(pend || {}) });
+  page.addEventListener('pointerdown', () => { pend = null; }, true);
+  page.addEventListener('keydown', (e) => { if (/^(Arrow|Home$|End$|Page)/.test(e.key)) pend = null; }, true);
   const hex = (rgb) => { const m = rgb.match(/\d+/g); return m ? `#${m.slice(0, 3).map((n) => (+n).toString(16).padStart(2, '0')).join('')}` : '#000000'; };
   function show(node) { // the toolbar shows the font, size and colour at the selection
     const el = node.nodeType === 1 ? node : node.parentElement; const cs = getComputedStyle(el);
@@ -775,13 +957,16 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     if (![...ss.options].some((o) => +o.value === pt)) ss.append(new Option(pt, pt));
     ss.value = String(pt);
     $('de-color').value = hex(cs.color);
+    if (pend?.font) { if (![...fs.options].some((o) => o.value === pend.font)) fs.append(new Option(pend.font, pend.font)); fs.value = pend.font; }
+    if (pend?.size) { if (![...ss.options].some((o) => +o.value === +pend.size)) ss.append(new Option(pend.size, pend.size)); ss.value = String(pend.size); }
+    if (pend?.color) $('de-color').value = pend.color.toLowerCase();
   }
   const onSelection = () => {
     if (!page.isConnected) { document.removeEventListener('selectionchange', onSelection); return; }
     const s = getSelection(); if (!s.rangeCount) return;
     const r = s.getRangeAt(0); const start = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
     const p = start?.closest('.de-p'); if (!p || !page.contains(p)) return;
-    saved = r.cloneRange(); show(r.startContainer);
+    saved = r.cloneRange(); show(r.startContainer); showJc(p);
     const box = p.closest('.de-shape'); select(box ? shapes.find((x) => x.el === box) : null);
   };
   document.addEventListener('selectionchange', onSelection);
@@ -853,10 +1038,19 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     size: (pt) => (rPr) => { prop(rPr, 'sz', { val: Math.round(pt * 2) }); prop(rPr, 'szCs', { val: Math.round(pt * 2) }); },
     color: (c) => (rPr) => prop(rPr, 'color', { val: c.slice(1).toUpperCase() }, ['themeColor', 'themeTint', 'themeShade']),
   };
-  function format(set) {
+  function format(set, { pick = null } = {}) {
     const r = saved?.startContainer.isConnected ? saved : null;
     let targets = [];
-    if (sel?.kind === 'box' && (!r || r.collapsed || !sel.el.contains(r.startContainer))) {
+    const caretIn = r?.collapsed && items.find((it) => it.div.isConnected && it.div.contains(r.startContainer));
+    if (pick && caretIn) { // only a cursor: the next typed text takes it (v2.21, 9 Dec)
+      pend = { ...(pend || {}), ...pick };
+      const keep = r.cloneRange(); caretIn.div.closest('[contenteditable]:not([contenteditable="false"])')?.focus({ preventScroll: true });
+      const s = getSelection(); s.removeAllRanges(); s.addRange(keep); saved = keep.cloneRange(); // typing goes on where it was
+      show(r.startContainer);
+      note(t('What you type next takes this style', 'ข้อความที่พิมพ์ต่อจากนี้จะใช้รูปแบบนี้'));
+      return;
+    }
+    if (sel?.kind === 'box' && (!r || !sel.el.contains(r.startContainer))) {
       // A picked text box with no text selected in it: all its text.
       items.forEach((it, i) => { if (it.div.isConnected && sel.el.contains(it.div)) targets.push({ i, s: 0, e: Infinity, all: true }); });
     } else if (r && !r.collapsed) {
@@ -867,7 +1061,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
         if (e > s) targets.push({ i, s, e, all: s === 0 && e === Infinity });
       });
     }
-    if (!targets.length) { note(t('Select some text first (or pick a text box), then choose the font, size or colour', 'เลือกข้อความก่อน (หรือเลือกกล่องข้อความ) แล้วจึงเลือกแบบอักษร ขนาด หรือสี')); return; }
+    if (!targets.length) { note(t('Click in the text or select some (or pick a text box), then choose the font, size or colour', 'แตะในข้อความหรือเลือกข้อความ (หรือเลือกกล่องข้อความ) แล้วจึงเลือกแบบอักษร ขนาด หรือสี')); return; }
     checkpoint();
     for (const t of targets) {
       const it = items[t.i];
@@ -876,7 +1070,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       for (const run of isolate(it.p, t.s, t.e)) set(rPrOf(run));
       if (t.all || !len) set(markRPr(it.p));
       pieces.set(it.p, collect(it.p));
-      const fresh = renderPara(it.p, t.i); it.div.replaceWith(fresh); items[t.i].text = textOf(fresh);
+      const fresh = renderPara(it.p, t.i); swapPara(it.div, fresh); items[t.i].text = textOf(fresh);
     }
     dirty = true; layout();
     const first = targets[0], last = targets[targets.length - 1];
@@ -885,9 +1079,55 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
     }
   }
-  $('de-font').addEventListener('change', (e) => format(SET.font(e.target.value)));
-  $('de-size').addEventListener('change', (e) => format(SET.size(+e.target.value)));
-  $('de-color').addEventListener('change', (e) => format(SET.color(e.target.value)));
+  // ---------- alignment (v2.21) ----------
+  // The paragraph's alignment shows on the buttons: its own w:jc, else its style's.
+  function showJc(div) {
+    const it = items[+div?.dataset.i]; const v = it ? st.para(it.p).p.jc || 'left' : '';
+    const on = { start: 'left', end: 'right', both: 'both', distribute: 'thaiDistribute' }[v] || v;
+    root.querySelectorAll('[data-jc]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.jc === on)));
+  }
+  // The paragraphs an alignment goes to: the one with the cursor, every paragraph the selection touches, or all of a
+  // picked text box's paragraphs.
+  function paraTargets(r) {
+    const out = [];
+    if (sel?.kind === 'box' && (!r || r.collapsed || !sel.el.contains(r.startContainer))) items.forEach((it, i) => { if (it.div.isConnected && sel.el.contains(it.div)) out.push(i); });
+    else if (r) items.forEach((it, i) => { const d = it.div; if (d.isConnected && (r.collapsed ? d.contains(r.startContainer) : r.intersectsNode(d))) out.push(i); });
+    return out;
+  }
+  function setJc(v) {
+    const r = saved?.startContainer.isConnected ? saved : null; const targets = paraTargets(r);
+    if (!targets.length) { note(t('Click in a paragraph (or select several) first, then choose the alignment', 'แตะในย่อหน้า (หรือเลือกหลายย่อหน้า) ก่อน แล้วเลือกการจัดแนว')); return; }
+    const at = (node, off) => { const i = items.findIndex((it) => it.div.contains(node)); return i < 0 ? null : [i, lenTo(items[i].div, node, off)]; };
+    const keep = r && [at(r.startContainer, r.startOffset), at(r.endContainer, r.endOffset)];
+    checkpoint(); // one Undo step for all the paragraphs
+    for (const i of targets) {
+      const it = items[i]; if (changed.has(i)) { commit(i); changed.delete(i); }
+      const doc = it.p.ownerDocument; let pPr = kid(it.p, 'pPr'); if (!pPr) { pPr = doc.createElementNS(W, 'w:pPr'); it.p.prepend(pPr); }
+      let jc = kid(pPr, 'jc');
+      if (!jc) { jc = doc.createElementNS(W, 'w:jc'); pPr.insertBefore(jc, [...pPr.children].find((c) => c.namespaceURI === W && AFTER_JC.has(c.localName)) || null); }
+      jc.setAttributeNS(W, 'w:val', v);
+      const fresh = renderPara(it.p, i); fresh.classList.add('de-changed'); // marked as edited, as typing marks it
+      swapPara(it.div, fresh); items[i].text = textOf(fresh);
+    }
+    dirty = true; layout();
+    if (keep?.[0] && keep[1]) { // the same cursor or selection, for the next change
+      const range = document.createRange(); range.setStart(...pointAt(items[keep[0][0]].div, keep[0][1])); range.setEnd(...pointAt(items[keep[1][0]].div, keep[1][1]));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
+    }
+    showJc(items[targets[0]].div);
+  }
+  root.querySelector('.de-jc').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-jc]')) e.preventDefault(); }); // keep the cursor in the page
+  root.querySelector('.de-jc').addEventListener('click', (e) => { const b = e.target.closest('[data-jc]'); if (b) setJc(b.dataset.jc); });
+  $('de-font').addEventListener('change', (e) => format(SET.font(e.target.value), { pick: { font: e.target.value } }));
+  $('de-size').addEventListener('change', (e) => format(SET.size(+e.target.value), { pick: { size: +e.target.value } }));
+  $('de-color').addEventListener('change', (e) => format(SET.color(e.target.value), { pick: { color: e.target.value } }));
+  // Apply default style (v2.21; 9 Dec: for what comes next): with only a cursor, the next typed text takes the
+  // default font, size and colour; selected text (or a picked text box) takes them at once (one Undo step).
+  $('de-apply').addEventListener('pointerdown', (e) => e.preventDefault()); // the cursor stays in the page
+  $('de-apply').addEventListener('click', () => {
+    format((rPr) => { SET.font(D.font)(rPr); SET.size(D.size)(rPr); SET.color(D.color)(rPr); }, { pick: { font: D.font, size: D.size, color: D.color } });
+    if (saved?.startContainer.isConnected) show(saved.startContainer);
+  });
 
   // Text -> run pieces: w:t for text, w:tab for tabs, w:br for line breaks.
   function textPieces(text) {
@@ -974,6 +1214,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   const hfLayer = document.createElement('div'); hfLayer.className = 'de-hfl';
   page.classList.add('de-paged');
   let pgT = 0; // the next layout of the pages, after a pause
+  let pgObs = null; // watches the page for edits (set up below)
   function pagedLayers() { page.prepend(frames); page.append(hfLayer); schedulePaginate(); } // also after Undo redraws the page
   pagedLayers();
   const settingsXml = await text('word/settings.xml');
@@ -1079,8 +1320,17 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       if (c.namespaceURI !== W) continue;
       if (c.localName === 'p') into.append(renderHfPara(c, ctx, part, list));
       else if (c.localName === 'tbl') {
-        const tb = document.createElement('table'); tb.className = `de-tbl${st.tableBorders(c) ? ' de-borders' : ''}`; tb.style.width = '100%';
-        for (const tr of kids(c, 'tr')) { const row = tb.insertRow(); for (const tc of kids(tr, 'tc')) { const td = row.insertCell(); const w = kid(kid(tc, 'tcPr'), 'tcW'); if (attr(w, 'type') === 'dxa') td.style.width = `${W15(+attr(w, 'w'))}px`; renderHf(tc, ctx, part, list, td); } }
+        const tb = document.createElement('table'); tb.className = 'de-tbl'; tb.style.width = '100%'; sizeTable(c, tb); const grid = [];
+        for (const tr of kids(c, 'tr')) {
+          const row = tb.insertRow(); const cells = []; let col = 0; grid.push(cells);
+          for (const tc of kids(tr, 'tc')) {
+            const td = row.insertCell(); const tcPr = kid(tc, 'tcPr'); const w = kid(tcPr, 'tcW'); if (attr(w, 'type') === 'dxa') td.style.width = `${W15(+attr(w, 'w'))}px`;
+            const span = +val(kid(tcPr, 'gridSpan')) || 1; if (span > 1) td.colSpan = span;
+            const vm = kid(tcPr, 'vMerge'); cells.push({ tc, td, c: col, span, cont: !!vm && val(vm) !== 'restart' }); col += span;
+            renderHf(tc, ctx, part, list, td);
+          }
+        }
+        drawBorders(grid, st.tableEdges(c), st.cellEdges);
         into.append(tb);
       } else if (c.localName === 'sdt') renderHf(kid(c, 'sdtContent') || c, ctx, part, list, into);
     }
@@ -1120,18 +1370,35 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       const newSec = bi > 0 && blocks[bi - 1].sec !== sec && secs[sec].type !== 'continuous';
       const br = breaksOf(el);
       if (el.tagName === 'TABLE') [...el.rows].forEach((tr, ri) => units.push({ el: tr, sec, force: ri === 0 && newSec }));
-      else units.push({ el, sec, force: newSec || br.before, after: br.after });
+      else {
+        const x = el.classList.contains('de-p') && xmlOf(el); const pp = x ? st.para(x).p : {};
+        units.push({ el, sec, force: newSec || br.before, after: br.after, keepNext: !!pp.keepNext, keepLines: !!pp.keepLines, widow: pp.widowControl ?? WIDOW_DEFAULT });
+      }
     });
+    clearSpacers();
     units.forEach((u) => { u.el.style.transform = ''; u.el.classList?.remove('de-pgtop'); });
     const pr = page.getBoundingClientRect(); const z = pr.width / page.offsetWidth || 1;
     const nat = units.map((u) => { const r = u.el.getBoundingClientRect(); return [(r.top - pr.top) / z, r.height / z]; });
     const stride = PG + GAP; const cTop = (k, s) => k * stride + secs[s].top; const cBot = (k, s) => k * stride + PG - secs[s].bottom;
     const pages = [{ sec: units[0].sec, used: false }]; let k = 0; let push = 0; let breakNext = false;
+    let spAcc = 0; // the height of the page-break spacers put in so far (they move everything after them down)
     units.forEach((u, n) => {
-      let top = nat[n][0] + push; const h = nat[n][1];
+      let top = nat[n][0] + spAcc + push; let h = nat[n][1];
       const next = () => { k++; pages[k] = { sec: u.sec, used: false }; push += cTop(k, u.sec) - top; top = cTop(k, u.sec); };
       if ((u.force || breakNext) && pages[k].used) next();
-      while (pages[k].used && top + h > cBot(k, pages[k].sec) + 0.5) next();
+      // v2.21 keep with next: a heading goes to the next page with the first lines (or row) of what follows it
+      const m = n + 1;
+      if (u.keepNext && pages[k].used && units[m] && top + h <= cBot(k, pages[k].sec) + 0.5) {
+        const nh = units[m].el.tagName === 'TR' ? nat[m][1] : Math.min(nat[m][1], 2 * lineHt(units[m].el));
+        if (top + (nat[m][0] - nat[n][0]) + nh > cBot(k, pages[k].sec) + 0.5) next();
+      }
+      // v2.21: a paragraph that crosses the page bottom is split between its lines, as Word does; one that can't be
+      // split there (a table row, Keep lines together, too few lines for widow/orphan control) moves whole
+      for (let guard = 0; top + h > cBot(k, pages[k].sec) + 0.5 && guard < 100; guard++) {
+        const add = u.el.tagName === 'TR' ? null : splitPara(u, push, cTop(k, pages[k].sec), cBot(k, pages[k].sec), cTop(k + 1, u.sec), pr, z);
+        if (add == null) { if (!pages[k].used) break; next(); continue; }
+        spAcc += add; h += add; pages[k].used = true; k++; pages[k] = { sec: u.sec, used: true };
+      }
       if (u.el.tagName === 'TR' && !pages[k].used && n && units[n - 1].el.parentElement === u.el.parentElement) u.el.classList.add('de-pgtop');
       pages[k].used = true; breakNext = !!u.after;
       if (push) u.el.style.transform = `translateY(${push}px)`;
@@ -1146,6 +1413,51 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
     page.style.minHeight = `${pages.length * stride - GAP}px`;
     frames.innerHTML = pages.map((_, i) => `<div class="de-pf" style="top:${i * stride}px;width:${PW}px;height:${PG}px"></div>`).join('');
     drawHf(secs); layout();
+    pgObs?.takeRecords(); // the spacers put in here are not edits: no new layout for them
+  }
+  // ---------- page breaks inside a paragraph (v2.21) ----------
+  // A spacer is a full-width, non-editable inline block: it takes a line of its own, as tall as the gap to the next
+  // page's top margin, so the lines after it start there. The line before it still wraps (and justifies) as before.
+  // It has no text: textOf, lenTo and pointAt read past it, and it never reaches the file. Removed before each layout.
+  function clearSpacers() {
+    for (const sp of [...page.querySelectorAll('.de-pgsp')]) { const par = sp.parentNode; sp.remove(); par?.normalize(); }
+  }
+  function lineHt(el) { const cs = getComputedStyle(el); const v = parseFloat(cs.lineHeight); return Number.isFinite(v) ? v : parseFloat(cs.fontSize) * 1.2; }
+  // The lines of a paragraph as laid out now: where each starts in the text and the top of its first letter (page units).
+  function linesOf(div, pr, z) {
+    const out = []; const r = document.createRange(); const walk = document.createTreeWalker(div, NodeFilter.SHOW_TEXT); let last = null;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      for (const { segment, index } of GRAPH ? GRAPH.segment(t.data) : [...t.data].map((c, i) => ({ segment: c, index: i }))) {
+        if (!segment.trim()) continue; // a space can hang at the end of a line
+        r.setStart(t, index); r.setEnd(t, index + segment.length); const q = r.getClientRects()[0]; if (!q) continue;
+        const top = (q.top - pr.top) / z;
+        if (!last || top > last.top + q.height / z / 2) { last = { node: t, idx: index, top }; out.push(last); }
+      }
+    }
+    return out;
+  }
+  // Splits paragraph unit u where it crosses `bottom`: the first line that doesn't fit (keeping 2 lines on each page
+  // under widow/orphan control) starts at nextTop. Returns the spacer's height, or null when it can't split there.
+  function splitPara(u, push, from, bottom, nextTop, pr, z) {
+    const div = u.el;
+    if (u.keepLines || !div.classList.contains('de-p') || div.querySelector('.de-img, .de-shape')) return null;
+    const lines = linesOf(div, pr, z); if (lines.length < 2) return null;
+    const cs = getComputedStyle(div); const dr = div.getBoundingClientRect();
+    const inTop = (dr.top - pr.top) / z + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+    const inBot = (dr.bottom - pr.top) / z - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth);
+    const off = lines[0].top - inTop; // the first letter's top below its line's top
+    const box = (i) => [lines[i].top - off + push, (i + 1 < lines.length ? lines[i + 1].top - off : inBot) + push];
+    const first = lines.findIndex((_, i) => box(i)[0] >= from - 1); if (first < 0) return null;
+    let j = lines.findIndex((_, i) => i >= first && box(i)[1] > bottom + 0.5); if (j < 0) return null;
+    const min = u.widow ? 2 : 1;
+    if (lines.length - j < min) j = lines.length - min;
+    if (j <= 0 || j - first < min) return null;
+    const gap = nextTop - box(j)[0]; if (gap <= 0) return null;
+    const { node, idx } = lines[j]; const at = idx ? node.splitText(idx) : node;
+    const sp = document.createElement('span'); sp.className = 'de-pgsp'; sp.contentEditable = 'false'; sp.setAttribute('aria-hidden', 'true');
+    sp.style.cssText = `display:inline-block;width:100%;height:${gap}px;vertical-align:top`;
+    at.parentNode.insertBefore(sp, at);
+    return gap;
   }
   function drawHf(secs) {
     if (hfLayer.querySelector('.de-hfbox:focus')) return; // not while one is being typed in
@@ -1169,8 +1481,8 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   for (const path of Object.values(rels)) if (/\/(header|footer)\d*\.xml$/.test(path)) await loadPart(path);
   document.fonts?.ready.then(paginate); paginate();
   // the text changed (typing, Undo, Save redrawing a paragraph): lay the pages out again; not for the layers' own changes
-  new MutationObserver((ms) => { if (ms.some((m) => { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; return !el?.closest('.de-frames, .de-hfl, .de-layer'); })) schedulePaginate(); })
-    .observe(page, { childList: true, subtree: true, characterData: true });
+  pgObs = new MutationObserver((ms) => { if (ms.some((m) => { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; return !el?.closest('.de-frames, .de-hfl, .de-layer'); })) schedulePaginate(); });
+  pgObs.observe(page, { childList: true, subtree: true, characterData: true });
 
   // ---------- typing in headers and footers (their text keeps the file's format) ----------
   const hfBtn = root.querySelector('#de-hf'); const pnBtn = root.querySelector('#de-pn');
@@ -1320,7 +1632,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
   // Kept in this browser.
   function showMode() { root.querySelectorAll('[data-emode]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.emode === 'markup') === markup))); }
   root.querySelector('.de-emode').onclick = (e) => {
-    const b = e.target.closest('[data-emode]'); if (!b) return; markup = b.dataset.emode === 'markup';
+    const b = e.target.closest('[data-emode]'); if (!b) return; markup = b.dataset.emode === 'markup'; pend = null;
     try { localStorage.setItem('fb-de-markup', markup ? '1' : '0'); } catch { /* not kept */ }
     showMode(); note(markup ? t('Markup: typed text is in the feedback colour', 'มาร์กอัป: ข้อความที่พิมพ์เป็นสีความเห็น') : t('Edit: typed text takes the format of the text before it', 'แก้ไข: ข้อความที่พิมพ์ใช้รูปแบบของข้อความก่อนหน้า'));
   };
@@ -1332,7 +1644,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en } = {}) {
       for (const i of changed) {
         const it = items[i];
         commit(i);
-        const fresh = renderPara(it.p, i); it.div.replaceWith(fresh); // show the paragraph as it is saved
+        const fresh = renderPara(it.p, i); swapPara(it.div, fresh); // show the paragraph as it is saved
         items[i].text = textOf(fresh);
       }
       changed.clear();

@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.20';
+const CODE_VERSION = 'v2.21';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -104,7 +104,8 @@ const TABS = {
     'Finished At', 'Finished By'], // Finished (v2.16): "Mark as finished" on the card (setFinished_)
   Pitching_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
   OrgPrePitch: ['Org Ref', 'Feedback Note', 'Budget Form Feedback File', 'Updated At', 'Updated By', 'Budget Form Feedback File JSON'],
-  OrgPitching: ['Org Ref', 'Correct Excel File', 'Updated At', 'Updated By', 'Correct Excel File JSON'],
+  OrgPitching: ['Org Ref', 'Correct Excel File', 'Updated At', 'Updated By', 'Correct Excel File JSON',
+    'Finished At', 'Finished By'], // Finished (v2.21): "Mark as finished" on the Correct Excel box (setOrgFinished_)
   Export_Log: ['Logged At', 'By', 'Parts', 'Format'],
   Resubmission: ['Project Ref', 'Org Ref', 'Project Name', 'Decision', 'Updated At', 'Updated By', 'Feedback'], // Feedback (v2.10): required for Not Approved
   Resubmission_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
@@ -118,6 +119,8 @@ const TABS = {
 // Pre-pitch is for self-noting since v2.2: nothing there is required or tracked.
 const QUESTIONS = {
   'pitch.summary': false, 'pitch.finalBudget': true, 'pitch.noted': false, 'resub.decision': true,
+  // v2.21: the project marked finished; the organization's Correct Excel file marked finished (counts for each project)
+  'pitch.finished': false, 'pitch.excelFinished': false,
 };
 // Cells that hold files: written as file names linked to Drive, read back from those links (filesIn_).
 const FILE_COLS = ['Docx Feedback File', 'PDF Feedback File', 'Noted Documents', 'Correct Excel File', 'Budget Form Feedback File', 'Documents'];
@@ -143,9 +146,9 @@ const ACTIONS = {
   setOrgStatus: setOrgStatus_, saveTexts: saveTexts_, saveRequired: saveRequired_, savePhases: savePhases_,
   exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_,
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
-  saveOrgPitching: saveOrgPitching_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
+  saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, renameFile: renameFile_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
-  presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_,
+  presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
 };
 
 function doPost(e) {
@@ -185,6 +188,7 @@ function boot_(req, user) {
   const core = cached_('boot', function () {
     const s = subs_();
     const pitch = byKey_(feedbackRows_('Pitching'), 'Project Ref');
+    const xlRows = byKey_(tabRows_('OrgPitching'), 'Org Ref'); // v2.21: Correct Excel finished (pitchDone_)
     const resub = byKey_(tabRows_('Resubmission'), 'Project Ref');
     const ph = phases_();
     const orgs = {};
@@ -219,7 +223,7 @@ function boot_(req, user) {
     });
     s.projects.forEach(function (p) {
       const x = org(p['Org Ref']); const ref = p['Project Ref'];
-      const pendP = ph.pitching && !pitchDone_(pitch[ref]);
+      const pendP = ph.pitching && !pitchDone_(pitch[ref], xlRows[p['Org Ref']]);
       const pendR = ph.resubmit && !resubDone_(resub[ref]);
       if (pendP || pendR) x.pending++;
       if (pendP) x.pp++;
@@ -326,7 +330,7 @@ function uploadCheck_(req, user) {
   if (!purpose) throw new Error('Bad purpose');
   const p = purpose === 'form' || purpose === 'excel' ? org__(req.org) : project_(req.ref);
   open_(p.org);
-  const name = String(req.name || '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180);
+  const name = cleanName_(req.name);
   const kind = ((name.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
   if (!KINDS[kind] || req.mime !== KINDS[kind]) throw new Error('Only .docx, .pdf, .xlsx or .xls files');
   if (purpose !== 'form' && (purpose === 'excel' ? EXCEL.indexOf(kind) < 0 : EXCEL.indexOf(kind) >= 0)) throw new Error(purpose === 'excel' ? 'Only an Excel file (.xlsx or .xls) can go here' : 'Only .docx or .pdf files');
@@ -498,6 +502,36 @@ function savePitching_(req, user) {
 function saveMarked_(req, user) {
   const slot = String(req.slot || '');
   if (slot === 'xl') return saveOrgPitching_({ org: req.org, data: { excel: req.file } }, user);
+  // Pre-pitch (v2.21): the budget-form feedback file (its note kept), or a card's .docx / PDF feedback file. A
+  // feedback file sits under a No, so the answer becomes No; the card's other answers stay as saved.
+  if (slot === 'form') return saveOrgPrePitch_({ org: req.org, data: { note: orgPreOut_(orgPreRow_(org__(req.org).org)).note, file: req.file } }, user);
+  const pm = slot.match(/^pre:([^:]+):(pdf|docx)$/);
+  if (pm) {
+    const pp = project_(pm[1]);
+    if (pp.org !== String(req.org || '')) throw new Error('Bad slot');
+    const psh = tab_('PrePitch'); const pat = rowOf_(psh, pp.ref);
+    const w = preOut_((pat && rowAt_(psh, pat)) || demoRow_('PrePitch', pp.ref) || {});
+    const d = { approvedBudget: w.approvedBudget, docxOk: w.docxOk, docxFile: w.docxFile, pdfOk: w.pdfOk, pdfFile: w.pdfFile, note: w.note, docs: w.docs };
+    if (pm[2] === 'pdf') { d.pdfOk = 'No'; d.pdfFile = req.file; } else { d.docxOk = 'No'; d.docxFile = req.file; }
+    return savePrePitch_({ ref: pp.ref, data: d }, user);
+  }
+  // v2.21: 'doc:<ref>:<id>' = a file in a card's Documents, edited: the edited file is added right after it as
+  // "<name> - edited.<ext>" (the original stays); the card's other answers stay as saved.
+  const dm = slot.match(/^doc:([^:]+):([\w-]{10,})$/);
+  if (dm) {
+    const dp = project_(dm[1]);
+    if (dp.org !== String(req.org || '')) throw new Error('Bad slot');
+    const dsh = tab_('PrePitch'); const dat = rowOf_(dsh, dp.ref);
+    const dw = preOut_((dat && rowAt_(dsh, dat)) || demoRow_('PrePitch', dp.ref) || {});
+    const i = dw.docs.map(function (f) { return f.id; }).indexOf(dm[2]);
+    if (i < 0) throw new Error('That document is no longer in this project’s Documents');
+    if (!req.file || !req.file.id) throw new Error('No file');
+    const orig = dw.docs[i].name; const ext = (orig.match(/\.[a-z0-9]+$/i) || [''])[0];
+    const kind = (String(req.file.name || '').match(/\.[a-z0-9]+$/i) || [''])[0];
+    const added = { id: req.file.id, name: cleanName_(orig.slice(0, orig.length - ext.length) + ' - edited' + (kind || ext)) };
+    const docs = dw.docs.slice(0, i + 1).concat([added], dw.docs.slice(i + 1).filter(function (f) { return f.id !== added.id; }));
+    return savePrePitch_({ ref: dp.ref, data: { approvedBudget: dw.approvedBudget, docxOk: dw.docxOk, docxFile: dw.docxFile, pdfOk: dw.pdfOk, pdfFile: dw.pdfFile, note: dw.note, docs: docs } }, user);
+  }
   const m = slot.match(/^noted:([^:]+)(?::(pdf|docx))?$/);
   if (!m) throw new Error('Bad slot');
   const p = project_(m[1]);
@@ -509,6 +543,44 @@ function saveMarked_(req, user) {
   if (!k) throw new Error('Noted documents must be Word or PDF files');
   const noted = was.noted.filter(function (f) { return notedKind_(f.name) !== k; }).concat([req.file]);
   return savePitching_({ ref: p.ref, data: { summary: was.summary, finalBudget: was.finalBudget, noted: noted } }, user);
+}
+
+// Carry on to Pitching (v2.21): a saved Pre-pitch file is copied into the Pitching slot of the same kind, where it can
+// be marked up further. kind 'docx' / 'pdf' (project card): the project's Docx / PDF feedback file, else the newest
+// file of that kind in its Documents; kind 'xlsx' (org): the budget-form feedback file when it is .xlsx / .xls, into
+// the organization's Correct Excel file. The source comes from the Sheet, never from the page, and is not changed: the
+// copy is a new Drive file (a PDF's marks are kept per file id, so the two phases don't share them). Replaces the
+// slot's file (the page asks first); the old one stays in Drive. Same checks as an upload into Pitching.
+function carryToPitching_(req, user) {
+  need_(user, 'Staff');
+  const kind = { docx: 'word', pdf: 'pdf', xlsx: 'excel' }[req.kind];
+  if (!kind) throw new Error('Bad file kind');
+  const p = kind === 'excel' ? org__(req.org) : project_(req.ref);
+  open_(p.org);
+  phaseOn_('pitching');
+  // The files that may be carried (v2.21: the page picks one of them by id, src; without src, the last one).
+  let list = [];
+  if (kind === 'excel') {
+    const f = orgPreOut_(orgPreRow_(p.org)).file;
+    if (f && /\.xlsx?$/i.test(f.name)) list = [f];
+  } else {
+    const sh = tab_('PrePitch'); const at = rowOf_(sh, p.ref);
+    const pre = preOut_((at && rowAt_(sh, at)) || {});
+    const own = kind === 'pdf' ? pre.pdfFile : pre.docxFile;
+    list = [own].concat(pre.docs).filter(function (f) { return f && f.id && notedKind_(f.name) === kind; });
+  }
+  const src = req.src ? list.filter(function (f) { return f.id === String(req.src); })[0] : list[list.length - 1];
+  if (!src) throw new Error(req.src ? 'That file is not a saved Pre-pitch file of this project' : 'No saved Pre-pitch file of this kind to carry on');
+  const checked = file_(src, p.org, kind === 'excel' ? null : kind);
+  const it = DriveApp.getFileById(checked.id);
+  if (it.getSize() > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be carried on. Upload it in Pitching instead.');
+  const folder = child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), p.org);
+  // v2.21: a name the site made earlier ("<ref> noted — …") loses that prefix, so prefixes don't pile up.
+  const name = siteName_(checked.name);
+  const copy = it.makeCopy((p.ref || p.org) + ' ' + (kind === 'excel' ? 'excel' : 'noted') + ' — ' + name, folder);
+  const file = { id: copy.getId(), name: name };
+  const slot = kind === 'excel' ? 'xl' : 'noted:' + p.ref + ':' + (kind === 'pdf' ? 'pdf' : 'docx');
+  return Object.assign({ file: file, slot: slot }, saveMarked_({ org: p.org, slot: slot, file: file }, user));
 }
 
 // "Mark as finished" on a Pitching card (v2.16): the staff confirm the project is finished; finished = false undoes it.
@@ -552,12 +624,37 @@ function saveOrgPitching_(req, user) {
   const at = rowOf_(sh, o.org);
   const old = (at && rowAt_(sh, at)) || {};
   const now = new Date();
-  const row = { 'Org Ref': o.org, 'Correct Excel File': one_(excel), 'Updated At': now, 'Updated By': user.email };
+  const row = { 'Org Ref': o.org, 'Correct Excel File': one_(excel), 'Updated At': now, 'Updated By': user.email,
+    'Finished At': old['Finished At'] || '', 'Finished By': old['Finished By'] || '' }; // a new file keeps the mark (as a project's answers do)
   if (logText_(old['Correct Excel File']) === logText_(row['Correct Excel File'])) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
   fresh_(at && old, req.base);
   stillOpen_(o.org);
   saveRow_(sh, TABS.OrgPitching, row, at);
   tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel file', cell_(logText_(old['Correct Excel File'])), cell_(logText_(row['Correct Excel File']))]);
+  bump_('OrgPitching', 'Pitching_Log');
+  return { orgPitch: orgPitchOut_(row), changed: 1 };
+}
+
+// "Mark as finished" on the Correct Excel box (v2.21), like setFinished_ for a project: needs a saved file; logged in
+// Pitching_Log with an empty Project Ref. finished = false undoes it.
+function setOrgFinished_(req, user) {
+  need_(user, 'Staff');
+  const o = org__(req.org);
+  open_(o.org);
+  phaseOn_('pitching');
+  const sh = tab_('OrgPitching');
+  const at = rowOf_(sh, o.org);
+  const old = (at && rowAt_(sh, at)) || {};
+  const is = req.finished === true ? 'Yes' : '';
+  if (is && !files_(old['Correct Excel File']).length) throw new Error('Save a Correct Excel file first');
+  const was = old['Finished At'] ? 'Yes' : '';
+  if (was === is) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
+  const now = new Date();
+  const row = { 'Org Ref': o.org, 'Correct Excel File': files_(old['Correct Excel File']), 'Updated At': old['Updated At'] || '', 'Updated By': old['Updated By'] || '',
+    'Finished At': is ? now : '', 'Finished By': is ? user.email : '' };
+  stillOpen_(o.org);
+  saveRow_(sh, TABS.OrgPitching, row, at);
+  tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel finished', was, is]);
   bump_('OrgPitching', 'Pitching_Log');
   return { orgPitch: orgPitchOut_(row), changed: 1 };
 }
@@ -638,10 +735,19 @@ function allocated_() {
 // back to the v2.12 key "Markup Text Size". Keep MARKUP_FONTS in step with public/js/markup-fonts.js.
 const MARKUP_FONTS = ['LINE Seed Sans TH', 'TH Sarabun New', 'TH SarabunPSK', 'Angsana New'];
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-function markupDefaults_() {
+// v2.21: word { same, size, textColor, shapeColor, font }: the Word editor's own defaults; same (the default) = the
+// PDF editor's. markupDefaults_('docx') gives the set the Word editor uses.
+function markupDefaults_(kind) {
   const get = function (k) { const r = settings_().filter(function (x) { return x['Key'] === k; })[0]; return r ? r['Value'] : ''; };
   const v = parse_(String(get('Markup Defaults'))) || {};
   const size = Number(v.size != null ? v.size : get('Markup Text Size'));
+  const pdf = cleanDefaults_(v, size);
+  const w = v.word || {};
+  const word = w.same === false ? cleanDefaults_(w, Number(w.size)) : pdf;
+  if (kind === 'docx') return word;
+  return Object.assign({}, pdf, { word: Object.assign({ same: w.same !== false }, word) });
+}
+function cleanDefaults_(v, size) {
   return {
     size: size >= 6 && size <= 72 ? size : 11,
     textColor: HEX_COLOR.test(v.textColor) ? v.textColor : '#990000',
@@ -649,16 +755,22 @@ function markupDefaults_() {
     font: MARKUP_FONTS.indexOf(v.font) >= 0 ? v.font : MARKUP_FONTS[0],
   };
 }
-function saveMarkupDefaults_(req, user) {
-  need_(user, 'Chief');
-  const v = req.defaults || {};
+function checkDefaults_(v) {
   const size = Math.round(Number(v.size));
   if (!(size >= 6 && size <= 72)) throw new Error('Text size must be 6 to 72 pt');
   if (!HEX_COLOR.test(v.textColor) || !HEX_COLOR.test(v.shapeColor)) throw new Error('Bad colour');
   if (MARKUP_FONTS.indexOf(v.font) < 0) throw new Error('Unknown font');
-  const out = { size: size, textColor: v.textColor.toLowerCase(), shapeColor: v.shapeColor.toLowerCase(), font: v.font };
+  return { size: size, textColor: v.textColor.toLowerCase(), shapeColor: v.shapeColor.toLowerCase(), font: v.font };
+}
+function saveMarkupDefaults_(req, user) {
+  need_(user, 'Chief');
+  const out = checkDefaults_(req.defaults || {});
+  const old = markupDefaults_().word;
+  const w = req.word || old; // an older page sends no word part: it stays as it was
+  out.word = w.same === false ? Object.assign({ same: false }, checkDefaults_(w)) : { same: true };
   setSetting_('Markup Defaults', JSON.stringify(out), user);
-  return { markup: out };
+  const pdf = { size: out.size, textColor: out.textColor, shapeColor: out.shapeColor, font: out.font };
+  return { markup: Object.assign({}, pdf, { word: out.word.same ? Object.assign({ same: true }, pdf) : out.word }) };
 }
 
 // Allocated budget (กรอบงบประมาณ): Admins and Chiefs. Empty = not set.
@@ -1372,8 +1484,10 @@ function finished_(r) {
 }
 // Pitching / Re-submission done = every required question answered (Owner's choices; keep in step with
 // UNFINISHED in public/js/project.js).
-function pitchDone_(r) {
+function pitchDone_(r, xl) {
   r = r || {};
+  if (isReq_('pitch.finished') && !r['Finished At']) return false; // v2.21
+  if (isReq_('pitch.excelFinished') && !(xl && xl['Finished At'])) return false; // v2.21: the organization's Correct Excel box
   if (isReq_('pitch.summary') && !String(r['Summary'] || '').trim()) return false;
   if (isReq_('pitch.finalBudget') && num_(r['Final Approved Budget']) == null) return false;
   if (isReq_('pitch.noted') && !notedPair_(r['Noted Documents']).length) return false; // v2.15: either file counts
@@ -1741,7 +1855,8 @@ function orgPitchRow_(ref) {
 }
 function orgPitchOut_(r) {
   if (!r) return null;
-  return { file: files_(r['Correct Excel File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '' };
+  return { file: files_(r['Correct Excel File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '',
+    finished: r['Finished At'] ? { at: iso_(r['Finished At']), by: r['Finished By'] || '' } : null };
 }
 
 // Budget-form feedback row of one organization (or null).
@@ -1774,7 +1889,66 @@ function file_(f, org, kind) {
   if (kind === 'word' ? [KINDS.docx, KINDS.doc].indexOf(it.getMimeType()) < 0 : kind && it.getMimeType() !== KINDS[kind]) {
     throw new Error(kind === 'word' ? 'Noted document must be .docx or .doc' : 'Feedback file must be .' + kind);
   }
-  return { id: id, name: String(f.name || it.getName()).slice(0, 180) };
+  const name = cleanName_(f.name || it.getName());
+  if (f.name) driveName_(it, name); // v2.21: a renamed (or tidied) file gets the same name in Drive
+  return { id: id, name: name };
+}
+// A file name as the site keeps it (v2.21): no characters Drive or Windows refuse, and no " (1)" a browser adds to a
+// second download of the same file ("report (2).docx" -> "report.docx").
+function cleanName_(v) {
+  let n = String(v || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+  for (let i = 0; i < 5 && /\s*\(\d{1,3}\)(\.[a-z0-9]+)$/i.test(n); i++) n = n.replace(/\s*\(\d{1,3}\)(\.[a-z0-9]+)$/i, '$1');
+  return n.slice(0, 180);
+}
+// A Drive name as the site shows it: every leading "<ref> <purpose> — " (this site's uploads and copies, and the
+// submission site's "<ref> proposal — ") taken off, then cleanName_. "TP-IND-03-P01 docs — TP-IND-03-P01 proposal —
+// boy(1).docx" -> "boy.docx".
+function siteName_(v) {
+  const n = String(v || '').replace(/^(?:[A-Z]{2}-[A-Z]{3}-\d+(?:-P\d+)? [^—]{1,30}? — )+/, '');
+  return cleanName_(/^\.[a-z0-9]+$/i.test(n) || !n ? v : n);
+}
+// Drive names are "<ref> <purpose> — <name>" (uploads) or "<ref> noted — <name>" (copies): only the part after the
+// first " — " follows the site's name; a file without that prefix takes the name as it is.
+function driveName_(it, name) {
+  const cur = it.getName(); const at = cur.indexOf(' — ');
+  const want = at >= 0 ? cur.slice(0, at + 3) + name : name;
+  if (want !== cur) it.setName(want);
+}
+// Rename (v2.21): a file chip's Rename button. The file must be in the organization's folder. Every saved cell of this
+// organization that lists it (Pre-pitch, Pitching, budget-form feedback, Correct Excel file) takes the new name, and so
+// does Drive. The extension stays. A file not saved in any card yet is renamed in Drive only (its card's Save writes
+// the name).
+function renameFile_(req, user) {
+  need_(user, 'Staff');
+  const o = org__(req.org);
+  open_(o.org);
+  const it = DriveApp.getFileById(String(file_({ id: req.id }, o.org).id));
+  const ext = (it.getName().match(/\.[a-z0-9]+$/i) || [''])[0];
+  const base = cleanName_(String(req.name || '').replace(/\.[a-z0-9]+$/i, '')).trim();
+  if (!base) throw new Error('Type a file name');
+  const name = cleanName_(base + ext);
+  const now = new Date();
+  let saved = 0;
+  ['PrePitch', 'Pitching', 'OrgPrePitch', 'OrgPitching'].forEach(function (tab) {
+    const sh = tab_(tab); const cols = TABS[tab];
+    tabRows_(tab).forEach(function (r0) {
+      if (r0['Org Ref'] !== o.org) return;
+      let hit = false;
+      const row = {};
+      cols.forEach(function (c) {
+        if (FILE_COLS.indexOf(c) >= 0) row[c] = files_(r0[c]).map(function (f) { if (f.id !== req.id) return f; hit = true; return { id: f.id, name: name }; });
+        else row[c] = r0[c];
+      });
+      if (!hit) return;
+      saveRow_(sh, cols, row, rowOf_(sh, r0[cols[0]]));
+      const log = tab.indexOf('PrePitch') >= 0 ? 'PrePitch_Log' : 'Pitching_Log';
+      tab_(log).appendRow([now, user.email, tab.indexOf('Org') === 0 ? '' : r0['Project Ref'], o.org, 'File renamed', '', name]);
+      saved++;
+    });
+  });
+  driveName_(it, name);
+  if (saved) bump_();
+  return { id: req.id, name: name, saved: saved };
 }
 // Noted documents (v2.15): 'word' (.docx / .doc) or 'pdf' by the file name, '' for anything else.
 function notedKind_(name) {
@@ -2138,11 +2312,12 @@ function markupOpen_(req, user) {
   const org = org__(req.org).org;
   const m = markupFile_(org, req.id);
   const size = m.file.getSize();
-  const out = { name: m.file.getName(), kind: m.kind, size: size };
+  const out = { name: siteName_(m.file.getName()), kind: m.kind, size: size }; // v2.21: no Drive prefixes or " (1)"
   if (req.bytes) {
     if (size > MAX_BYTES) throw new Error('This file is over 12 MB, so it cannot be edited here. Open it in Drive instead.');
     out.data = Utilities.base64Encode(m.file.getBlob().getBytes());
-    if (m.kind === 'pdf') { out.draft = draftOf_(child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), org), req.id).draft; out.defaults = markupDefaults_(); }
+    if (m.kind === 'pdf') out.draft = draftOf_(child_(DriveApp.getFolderById(DRIVE_FOLDER_ID), org), req.id).draft;
+    if (m.kind === 'pdf' || m.kind === 'docx') out.defaults = markupDefaults_(m.kind); // v2.21: Word gets its own (or the PDF editor's) defaults
   }
   return out;
 }
@@ -2345,6 +2520,7 @@ function slotFile_(org, slot) {
   const one = function (f, o) { return { id: f ? f.id : '', at: o ? o.at : '', by: o ? o.by : '' }; };
   if (slot === 'xl') { const o = orgPitchOut_(orgPitchRow_(org)); return one(o && o.file, o); }
   if (slot === 'form') { const o = orgPreOut_(orgPreRow_(org)); return one(o.file, o.file ? o : null); }
+  if (/^doc:/.test(slot)) return { id: '', adds: true }; // v2.21: an edited document is added, never replaces
   let m = slot.match(/^pre:(.+):(pdf|docx)$/);
   if (m) {
     const r = feedbackRows_('PrePitch').filter(function (x) { return x['Project Ref'] === m[1]; })[0];

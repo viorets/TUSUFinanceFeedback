@@ -3,6 +3,7 @@
 import { tr, locale } from './i18n.js';
 import { esc, icon, num2, moneyOr, dateTimeFmt } from './ui.js';
 import { downloadUrl, viewUrl, previewUrl, fileId } from './api.js';
+import { renameBtn } from './rename.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const near = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d + n); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
@@ -94,7 +95,7 @@ document.addEventListener('focusin', warm);
 // A saved file: name (opens the preview) and a download link.
 // opt.unsaved (v2.13): the file was uploaded or sent from the Edit page but not kept with Save yet.
 export const fileChip = (f, opt) => (f?.id ? `<span class="fchip">${icon('file', 16)}<a href="${esc(viewUrl(f))}" data-preview="${esc(previewUrl(f))}" data-view="${esc(viewUrl(f))}" data-dl="${esc(downloadUrl(f))}" data-title="${esc(f.name || f.id)}" title="${esc(tr('Preview', 'ดูตัวอย่าง'))}">${esc(f.name || f.id)}</a>
-  <a class="icon-btn" href="${esc(downloadUrl(f))}" download title="${esc(tr('Download', 'ดาวน์โหลด'))}">${icon('download', 16)}</a></span>${opt?.unsaved ? notSaved() : ''}` : '');
+  ${opt?.rename ? renameBtn(f) : ''}<a class="icon-btn" href="${esc(downloadUrl(f))}" download title="${esc(tr('Download', 'ดาวน์โหลด'))}">${icon('download', 16)}</a></span>${opt?.unsaved ? notSaved() : ''}` : '');
 
 /* ---------- unsaved work (v2.13) ---------- */
 // The "Not saved" tag on a file, card or box until Save is pressed.
@@ -177,6 +178,9 @@ export const QUESTIONS = [
   { id: 'pitch.summary', tab: 'pitching', req: false, label: () => tr('Summary', 'สรุป') },
   { id: 'pitch.finalBudget', tab: 'pitching', req: true, label: () => tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย') },
   { id: 'pitch.noted', tab: 'pitching', req: false, label: () => tr('Noted documents', 'เอกสารบันทึก') },
+  // v2.21: "Mark as finished" on the card, and on the organization's Correct Excel box (counts for each of its projects)
+  { id: 'pitch.finished', tab: 'pitching', req: false, label: () => tr('Project marked finished', 'ทำเครื่องหมายโครงการว่าเสร็จสิ้น') },
+  { id: 'pitch.excelFinished', tab: 'pitching', req: false, label: () => tr('Correct Excel file marked finished', 'ทำเครื่องหมายไฟล์ Excel ฉบับแก้ไขว่าเสร็จสิ้น') },
   { id: 'resub.decision', tab: 'resubmit', req: true, label: () => tr('Decision', 'ผลการพิจารณา') },
 ];
 export const isReq = (d, id) => (d?.required && id in d.required ? !!d.required[id] : !!QUESTIONS.find((q) => q.id === id)?.req);
@@ -239,13 +243,16 @@ export function timeLeft(s, now = Date.now()) {
 export const capNote = (types) => `<small class="muted cap">${esc(tr('Max 12 MB · {types}', 'ไม่เกิน 12 MB · {types}', { types }))}</small>`;
 
 // What "unfinished" means on each tab: a required question unanswered. Pre-pitch: decided by the server (Code.gs finished_).
+// Required answers of a Pitching card still empty (what "Mark as finished" waits for).
+export const MISSING = (d, p) => {
+  const x = d.pitch[p.ref] || {};
+  return (isReq(d, 'pitch.summary') && !String(x.summary || '').trim()) || (isReq(d, 'pitch.finalBudget') && x.finalBudget == null)
+    || (isReq(d, 'pitch.noted') && !(x.noted || []).length);
+};
 export const UNFINISHED = {
   prepitch: () => false, // Pre-pitch is for self-noting: not tracked (v2.2)
-  pitching: (d, p) => {
-    const x = d.pitch[p.ref] || {};
-    return (isReq(d, 'pitch.summary') && !String(x.summary || '').trim()) || (isReq(d, 'pitch.finalBudget') && x.finalBudget == null)
-      || (isReq(d, 'pitch.noted') && !(x.noted || []).length);
-  },
+  pitching: (d, p) => MISSING(d, p) || (isReq(d, 'pitch.finished') && !d.pitch[p.ref]?.finished)
+    || (isReq(d, 'pitch.excelFinished') && !d.orgPitch?.finished),
   resubmit: (d, p) => isReq(d, 'resub.decision') && !d.resub?.[p.ref]?.decision,
 };
 const DONE = {

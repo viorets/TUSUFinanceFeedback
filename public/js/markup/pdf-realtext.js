@@ -5,7 +5,8 @@
 // Font files: public/fonts/ (Firebase Hosting). Times New Roman and Arial use the PDF's built-in Times and Helvetica
 // (same letter widths; nothing to embed). EucrosiaUPC is a Windows font we may not host: Chrome/Edge on a PC can read
 // it from the computer (Local Font Access, with the user's permission); elsewhere it falls back to TH Sarabun New.
-// Georgia has no file we may embed: those boxes stay a picture (js/pdf-markup.js textPng).
+// Tahoma, Arial Unicode MS, Cordia, Browallia, Leelawadee, Calibri, Cambria and Georgia (v2.21) the same way: the
+// computer's own font, else a free look-alike (Noto Sans Thai Looped, TH SarabunPSK, Carlito, Caladea, Gelasio).
 // Fonts from the user's computer (addFontFile): kept in this browser only (IndexedDB), shown with FontFace and
 // embedded like the site's own; a file of EucrosiaUPC replaces reading it from the computer (so Safari can use it).
 
@@ -19,10 +20,27 @@ const FONTKIT = 'https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontki
 export const FACES = {
   'LINE Seed Sans TH': { r: 'LINESeedSansTH_Rg.ttf', fallback: 'Sarabun' },
   'Noto Sans Thai': { r: 'NotoSansThai-Regular.ttf', b: 'NotoSansThai-Bold.ttf', fallback: 'Sarabun' },
+  // v2.21: Thai in a looped sans (Tahoma, Arial Unicode MS, Thonburi) edits in this, not the loopless Noto Sans Thai
+  'Noto Sans Thai Looped': { r: 'NotoSansThaiLooped-Regular.ttf', b: 'NotoSansThaiLooped-Bold.ttf', fallback: 'Sarabun' },
+  Prompt: { r: 'Prompt-Regular.ttf', b: 'Prompt-Bold.ttf', fallback: 'Sarabun' },
+  // v2.21 (9 Dec): Microsoft fonts found in the pitch files. They may not be put on the website, so the real font
+  // comes from this computer (as Angsana New); where it isn't there, a free look-alike from public/fonts stands in.
+  Tahoma: { local: ['Tahoma', 'Tahoma-Bold'], fallback: 'Noto Sans Thai Looped' },
+  'Arial Unicode MS': { local: ['ArialUnicodeMS'], fallback: 'Noto Sans Thai Looped' },
+  Leelawadee: { local: ['Leelawadee', 'Leelawadee-Bold'], fallback: 'Noto Sans Thai Looped' },
+  'Leelawadee UI': { local: ['LeelawadeeUI', 'LeelawadeeUI-Bold'], fallback: 'Noto Sans Thai' },
+  'Cordia New': { local: ['CordiaNew', 'CordiaNew-Bold', 'CordiaNew-Italic', 'CordiaNew-BoldItalic'], fallback: 'TH SarabunPSK' },
+  'Browallia New': { local: ['BrowalliaNew', 'BrowalliaNew-Bold', 'BrowalliaNew-Italic', 'BrowalliaNew-BoldItalic'], fallback: 'TH SarabunPSK' },
+  Calibri: { local: ['Calibri', 'Calibri-Bold', 'Calibri-Italic', 'Calibri-BoldItalic'], fallback: 'Carlito' },
+  Cambria: { local: ['Cambria', 'Cambria-Bold', 'Cambria-Italic', 'Cambria-BoldItalic'], fallback: 'Caladea' },
+  Georgia: { local: ['Georgia', 'Georgia-Bold', 'Georgia-Italic', 'Georgia-BoldItalic'], fallback: 'Gelasio' },
+  Carlito: { r: 'Carlito-Regular.ttf', b: 'Carlito-Bold.ttf', i: 'Carlito-Italic.ttf', bi: 'Carlito-BoldItalic.ttf', fallback: 'TH Sarabun New' },
+  Caladea: { r: 'Caladea-Regular.ttf', b: 'Caladea-Bold.ttf', i: 'Caladea-Italic.ttf', bi: 'Caladea-BoldItalic.ttf', fallback: 'TH Sarabun New' },
+  Gelasio: { r: 'Gelasio-Regular.ttf', b: 'Gelasio-Bold.ttf', i: 'Gelasio-Italic.ttf', bi: 'Gelasio-BoldItalic.ttf', fallback: 'TH Sarabun New' },
   Sarabun: { r: 'Sarabun-Regular.ttf', b: 'Sarabun-Bold.ttf', i: 'Sarabun-Italic.ttf', bi: 'Sarabun-BoldItalic.ttf', fallback: 'TH Sarabun New' },
   'TH Sarabun New': { r: 'THSarabunNew-Regular.ttf', b: 'THSarabunNew-Bold.ttf', i: 'THSarabunNew-Italic.ttf', bi: 'THSarabunNew-BoldItalic.ttf', fallback: 'Sarabun' },
   'TH SarabunPSK': { r: 'THSarabunPSK-Regular.ttf', b: 'THSarabunPSK-Bold.ttf', i: 'THSarabunPSK-Italic.ttf', bi: 'THSarabunPSK-BoldItalic.ttf', fallback: 'TH Sarabun New' },
-  EucrosiaUPC: { local: ['EucrosiaUPC', 'EucrosiaUPC-Bold', 'EucrosiaUPC-Italic', 'EucrosiaUPC-BoldItalic'], fallback: 'TH Sarabun New' },
+  EucrosiaUPC: { local: ['EucrosiaUPC', 'EucrosiaUPCBold', 'EucrosiaUPCItalic', 'EucrosiaUPCBoldItalic'] /* Windows' own names: no hyphen */, fallback: 'TH Sarabun New' },
   'Angsana New': { local: ['AngsanaNew', 'AngsanaNew-Bold', 'AngsanaNew-Italic', 'AngsanaNew-BoldItalic'], fallback: 'TH Sarabun New' },
   'Times New Roman': { std: ['TimesRoman', 'TimesRomanBold', 'TimesRomanItalic', 'TimesRomanBoldItalic'], fallback: 'TH Sarabun New' },
   Arial: { std: ['Helvetica', 'HelveticaBold', 'HelveticaOblique', 'HelveticaBoldOblique'], fallback: 'TH Sarabun New' },
@@ -33,6 +51,36 @@ export const fontStack = (family) => {
   return `"${family}"${fb ? `, "${fb}"${FACES[fb]?.fallback ? `, "${FACES[fb].fallback}"` : ''}` : ''}, sans-serif`;
 };
 export const canEmbed = (family) => !!FACES[family];
+
+// v2.21: Justify and Thai distributed. Runs -> lines [{ runs, soft }]. A line ends at '\n' (Enter) or at '\u2028',
+// where the screen wrapped it (wrapRunsIn in pdf-markup.js). Only wrapped (soft) lines are spread to the box width;
+// a paragraph's last line keeps its natural width, as in Word.
+export const SPREAD = (a) => a === 'justify' || a === 'thai';
+export function lineRuns(runs) {
+  const lines = [{ runs: [], soft: false }];
+  runs.forEach((r) => r.t.split(/(\n|\u2028)/).forEach((piece) => {
+    if (piece === '\n' || piece === '\u2028') { lines.at(-1).soft = piece === '\u2028'; lines.push({ runs: [], soft: false }); }
+    else if (piece) lines.at(-1).runs.push({ ...r, t: piece });
+  }));
+  return lines;
+}
+// A line's runs cut where the extra space goes. Justify: after each space, or at word breaks (Intl.Segmenter) when
+// the line has no space, as Thai often has none. Thai distributed: between letters; a Thai letter keeps its vowels and
+// tone marks, because a cut is only made between grapheme clusters. A piece has gap: true when space goes after it.
+export function spreadPieces(line, mode) {
+  const text = line.map((r) => r.t).join(''); const end = text.replace(/\s+$/, '').length; const cuts = new Set();
+  if (mode === 'thai') { let o = 0; for (const g of graphemes(text)) { o += g.length; cuts.add(o); } }
+  else if (text.slice(0, end).trim().includes(' ')) { for (let i = 0; i < end; i++) if (text[i] === ' ' && text[i + 1] !== ' ' && text.slice(0, i).trim()) cuts.add(i + 1); }
+  else if (typeof Intl !== 'undefined' && Intl.Segmenter) for (const { index } of new Intl.Segmenter('th', { granularity: 'word' }).segment(text)) cuts.add(index);
+  [...cuts].forEach((c) => { if (c <= 0 || c >= end) cuts.delete(c); });
+  const pieces = []; let off = 0;
+  for (const r of line) {
+    let s = 0;
+    for (let i = 1; i <= r.t.length; i++) if (cuts.has(off + i) || i === r.t.length) { pieces.push({ ...r, t: r.t.slice(s, i), gap: cuts.has(off + i) }); s = i; }
+    off += r.t.length;
+  }
+  return { pieces, gaps: cuts.size };
+}
 
 let fontkitP = null;
 export const loadFontkit = () => fontkitP ||= window.fontkit ? Promise.resolve(window.fontkit) : new Promise((res, rej) => {
@@ -46,7 +94,7 @@ const fetchFont = (file) => {
   if (!bytesCache.has(file)) bytesCache.set(file, fetch(FONT_DIR + file).then((r) => { if (!r.ok) throw new Error(`Font ${file} is missing`); return r.arrayBuffer(); }));
   return bytesCache.get(file);
 };
-// EucrosiaUPC or Angsana New from this computer (Chrome/Edge, after the user allows "fonts"); null when not possible.
+// A Microsoft font (EucrosiaUPC, Angsana New, Tahoma, ...) from this computer (Chrome/Edge, after the user allows "fonts"); null when not possible.
 async function localFont(names) {
   try {
     if (!window.queryLocalFonts) return null;
@@ -94,7 +142,7 @@ export async function textWriter(pdf, PDFLib) {
         if (!locals.has(family)) locals.set(family, await localFont(f.local));
         const got = locals.get(family);
         bytes = got?.[f.local[st]] || got?.[f.local[st & 1]] || got?.[f.local[0]];
-        if (!bytes) { notes.add(`${family} is not available here, so TH Sarabun New was used`); return face(f.fallback, st); }
+        if (!bytes) { notes.add(`${family} is not available here, so ${f.fallback} was used`); return face(f.fallback, st); }
         synthB = !!(st & 1) && !got[f.local[st]] && !got[f.local[1]]; synthI = !!(st & 2) && !got[f.local[st]];
       } else {
         const src = f.files || f; // a user's font: its bytes; a site font: its file names
@@ -120,17 +168,21 @@ export async function textWriter(pdf, PDFLib) {
     const css = (r) => `${r.i ? 'italic ' : ''}${r.b ? 'bold ' : ''}${size}px ${stack}`;
     ctx.font = css({}); const mt = ctx.measureText('Hg');
     const asc = mt.fontBoundingBoxAscent ?? size * 0.8; const desc = mt.fontBoundingBoxDescent ?? size * 0.25;
-    const lines = [[]];
-    m.runs.forEach((r) => r.t.split('\n').forEach((piece, i) => { if (i) lines.push([]); if (piece) lines.at(-1).push({ ...r, t: piece }); }));
+    const all = lineRuns(m.runs);
     const color = hexRgb(m.color);
     const lineW = (line) => line.reduce((s, r) => { ctx.font = css(r); return s + ctx.measureText(r.t).width; }, 0);
-    const span = m.align === 'center' || m.align === 'right' ? Math.max(m.wrap || 0, ...lines.map(lineW)) : 0; // the box's width, or its longest line
-    for (const [i, line] of lines.entries()) {
+    const span = m.align === 'center' || m.align === 'right' ? Math.max(m.wrap || 0, ...all.map((l) => lineW(l.runs))) : 0; // the box's width, or its longest line
+    for (const [i, { runs: line0, soft }] of all.entries()) {
       const base = m.y + i * lh + (lh - asc - desc) / 2 + asc; // baseline, as CSS places it (and textPng)
-      let x = m.x;
+      let x = m.x; let line = line0; let gapW = 0;
       if (span) x += (span - lineW(line)) / (m.align === 'center' ? 2 : 1); // centred or right-aligned, as on screen
+      if (soft && m.wrap && SPREAD(m.align)) { // justify / Thai distributed: a wrapped line fills the box's width
+        const sp = spreadPieces(line, m.align); const extra = m.wrap - lineW(line);
+        // a line measured a little wider here than on screen (Chrome draws small text slightly narrower) is tightened
+        if (sp.gaps && extra > -m.wrap * 0.08) { line = sp.pieces; gapW = extra / sp.gaps; }
+      }
       for (const r of line) {
-        ctx.font = css(r); const w = ctx.measureText(r.t).width;
+        ctx.font = css(r); const w = ctx.measureText(r.t).width + (r.gap ? gapW : 0); // a highlight or underline runs on through the gap
         if (r.hl) { const [p, q] = [at(x, base - asc), at(x + w, base + desc)]; pg.drawRectangle({ x: p.x, y: q.y, width: q.x - p.x, height: p.y - q.y, color: rgbOf(PDFLib, hexRgb(r.hl)), opacity: r.ha ?? 0.45, blendMode: PDFLib.BlendMode?.Multiply }); }
         // split the run where its font lacks a letter (each Thai letter keeps its marks)
         let cx = x;
@@ -230,8 +282,13 @@ async function place(pg, f, t, p, size, color, PDFLib) {
 // The site's font for a font name found in a PDF: the same family when the site has it, else the nearest
 // ("Angsana New" -> TH Sarabun New, "Cambria" -> Times New Roman, "Aptos" -> Arial).
 const fkey = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+// v2.21: a PDF's font name without its subset tag and style ("ABCDEF+LINESeedSansTH-Bold", "Arial-BoldMT").
+const bare = (n) => fkey(String(n).replace(/^[A-Z]{6}\+/, '').replace(/[-,](?:regular|bold|italic|oblique|bolditalic|boldoblique|semibold|medium|light|black|rg|bd)\w*$/i, '').replace(/(?:ps)?mt$/i, ''));
+// The site's own entry for a PDF font name, or null (v2.21: an edited paragraph keeps its real font when we have it).
+export const ownFont = (name) => Object.keys(FACES).find((f) => fkey(f) === fkey(name) || fkey(f) === bare(name)) || null;
 export function siteFont(name) {
-  const hit = Object.keys(FACES).find((f) => fkey(f) === fkey(name)); if (hit) return hit;
+  const hit = Object.keys(FACES).find((f) => fkey(f) === fkey(name) || fkey(f) === bare(name)); if (hit) return hit;
+  if (/lineseed/.test(bare(name))) return 'LINE Seed Sans TH';
   return /upc|psk|new$|thai|angsana|cordia|browallia|leelawadee|tahoma|kanit|prompt|mitr|sarabun|th /i.test(name) ? 'TH Sarabun New'
     : /times|georgia|cambria|garamond|serif|book|minion/i.test(name) ? 'Times New Roman' : 'Arial';
 }
