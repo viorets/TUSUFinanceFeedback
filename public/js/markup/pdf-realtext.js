@@ -40,7 +40,7 @@ export const FACES = {
   Sarabun: { r: 'Sarabun-Regular.ttf', b: 'Sarabun-Bold.ttf', i: 'Sarabun-Italic.ttf', bi: 'Sarabun-BoldItalic.ttf', fallback: 'TH Sarabun New' },
   'TH Sarabun New': { r: 'THSarabunNew-Regular.ttf', b: 'THSarabunNew-Bold.ttf', i: 'THSarabunNew-Italic.ttf', bi: 'THSarabunNew-BoldItalic.ttf', fallback: 'Sarabun' },
   'TH SarabunPSK': { r: 'THSarabunPSK-Regular.ttf', b: 'THSarabunPSK-Bold.ttf', i: 'THSarabunPSK-Italic.ttf', bi: 'THSarabunPSK-BoldItalic.ttf', fallback: 'TH Sarabun New' },
-  EucrosiaUPC: { local: ['EucrosiaUPC', 'EucrosiaUPC-Bold', 'EucrosiaUPC-Italic', 'EucrosiaUPC-BoldItalic'], fallback: 'TH Sarabun New' },
+  EucrosiaUPC: { local: ['EucrosiaUPC', 'EucrosiaUPCBold', 'EucrosiaUPCItalic', 'EucrosiaUPCBoldItalic'] /* Windows' own names: no hyphen */, fallback: 'TH Sarabun New' },
   'Angsana New': { local: ['AngsanaNew', 'AngsanaNew-Bold', 'AngsanaNew-Italic', 'AngsanaNew-BoldItalic'], fallback: 'TH Sarabun New' },
   'Times New Roman': { std: ['TimesRoman', 'TimesRomanBold', 'TimesRomanItalic', 'TimesRomanBoldItalic'], fallback: 'TH Sarabun New' },
   Arial: { std: ['Helvetica', 'HelveticaBold', 'HelveticaOblique', 'HelveticaBoldOblique'], fallback: 'TH Sarabun New' },
