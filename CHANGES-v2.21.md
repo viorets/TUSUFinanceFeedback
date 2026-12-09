@@ -4,9 +4,9 @@ Merged into `main` on 9 Dec 2026 from branch `feature/v2.21-editors-carry` (18 c
 
 **Status:** live since 9 Dec 2026 (tag `v2.21`, Apps Script @50, Firebase hosting from `main`).
 
-- **v2.21.1 (pending deploy):** committed locally in `apps-script/Code.gs`, not yet pushed or deployed.
-- **Test server:** Apps Script test deployment @49 (to be removed).
-- **Test site:** https://tusu-budget-pitching-feedback--v221-test-cauyqvdy.web.app (to be removed; expires 16 Dec 2026).
+- **v2.21.1:** live since 9 Dec 2026 (Apps Script @51).
+- **Test server:** Apps Script test deployment @49 (kept for the 11 and 14 Dec meetings).
+- **Test site:** https://tusu-budget-pitching-feedback--v221-test-cauyqvdy.web.app (kept for the 11 and 14 Dec meetings; expires 16 Dec 2026).
 
 ## v2.21.1: data integrity fix
 
