@@ -5,7 +5,8 @@
 // Font files: public/fonts/ (Firebase Hosting). Times New Roman and Arial use the PDF's built-in Times and Helvetica
 // (same letter widths; nothing to embed). EucrosiaUPC is a Windows font we may not host: Chrome/Edge on a PC can read
 // it from the computer (Local Font Access, with the user's permission); elsewhere it falls back to TH Sarabun New.
-// Georgia has no file we may embed: those boxes stay a picture (js/pdf-markup.js textPng).
+// Tahoma, Arial Unicode MS, Cordia, Browallia, Leelawadee, Calibri, Cambria and Georgia (v2.21) the same way: the
+// computer's own font, else a free look-alike (Noto Sans Thai Looped, TH SarabunPSK, Carlito, Caladea, Gelasio).
 // Fonts from the user's computer (addFontFile): kept in this browser only (IndexedDB), shown with FontFace and
 // embedded like the site's own; a file of EucrosiaUPC replaces reading it from the computer (so Safari can use it).
 
@@ -19,6 +20,23 @@ const FONTKIT = 'https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontki
 export const FACES = {
   'LINE Seed Sans TH': { r: 'LINESeedSansTH_Rg.ttf', fallback: 'Sarabun' },
   'Noto Sans Thai': { r: 'NotoSansThai-Regular.ttf', b: 'NotoSansThai-Bold.ttf', fallback: 'Sarabun' },
+  // v2.21: Thai in a looped sans (Tahoma, Arial Unicode MS, Thonburi) edits in this, not the loopless Noto Sans Thai
+  'Noto Sans Thai Looped': { r: 'NotoSansThaiLooped-Regular.ttf', b: 'NotoSansThaiLooped-Bold.ttf', fallback: 'Sarabun' },
+  Prompt: { r: 'Prompt-Regular.ttf', b: 'Prompt-Bold.ttf', fallback: 'Sarabun' },
+  // v2.21 (9 Dec): Microsoft fonts found in the pitch files. They may not be put on the website, so the real font
+  // comes from this computer (as Angsana New); where it isn't there, a free look-alike from public/fonts stands in.
+  Tahoma: { local: ['Tahoma', 'Tahoma-Bold'], fallback: 'Noto Sans Thai Looped' },
+  'Arial Unicode MS': { local: ['ArialUnicodeMS'], fallback: 'Noto Sans Thai Looped' },
+  Leelawadee: { local: ['Leelawadee', 'Leelawadee-Bold'], fallback: 'Noto Sans Thai Looped' },
+  'Leelawadee UI': { local: ['LeelawadeeUI', 'LeelawadeeUI-Bold'], fallback: 'Noto Sans Thai' },
+  'Cordia New': { local: ['CordiaNew', 'CordiaNew-Bold', 'CordiaNew-Italic', 'CordiaNew-BoldItalic'], fallback: 'TH SarabunPSK' },
+  'Browallia New': { local: ['BrowalliaNew', 'BrowalliaNew-Bold', 'BrowalliaNew-Italic', 'BrowalliaNew-BoldItalic'], fallback: 'TH SarabunPSK' },
+  Calibri: { local: ['Calibri', 'Calibri-Bold', 'Calibri-Italic', 'Calibri-BoldItalic'], fallback: 'Carlito' },
+  Cambria: { local: ['Cambria', 'Cambria-Bold', 'Cambria-Italic', 'Cambria-BoldItalic'], fallback: 'Caladea' },
+  Georgia: { local: ['Georgia', 'Georgia-Bold', 'Georgia-Italic', 'Georgia-BoldItalic'], fallback: 'Gelasio' },
+  Carlito: { r: 'Carlito-Regular.ttf', b: 'Carlito-Bold.ttf', i: 'Carlito-Italic.ttf', bi: 'Carlito-BoldItalic.ttf', fallback: 'TH Sarabun New' },
+  Caladea: { r: 'Caladea-Regular.ttf', b: 'Caladea-Bold.ttf', i: 'Caladea-Italic.ttf', bi: 'Caladea-BoldItalic.ttf', fallback: 'TH Sarabun New' },
+  Gelasio: { r: 'Gelasio-Regular.ttf', b: 'Gelasio-Bold.ttf', i: 'Gelasio-Italic.ttf', bi: 'Gelasio-BoldItalic.ttf', fallback: 'TH Sarabun New' },
   Sarabun: { r: 'Sarabun-Regular.ttf', b: 'Sarabun-Bold.ttf', i: 'Sarabun-Italic.ttf', bi: 'Sarabun-BoldItalic.ttf', fallback: 'TH Sarabun New' },
   'TH Sarabun New': { r: 'THSarabunNew-Regular.ttf', b: 'THSarabunNew-Bold.ttf', i: 'THSarabunNew-Italic.ttf', bi: 'THSarabunNew-BoldItalic.ttf', fallback: 'Sarabun' },
   'TH SarabunPSK': { r: 'THSarabunPSK-Regular.ttf', b: 'THSarabunPSK-Bold.ttf', i: 'THSarabunPSK-Italic.ttf', bi: 'THSarabunPSK-BoldItalic.ttf', fallback: 'TH Sarabun New' },
@@ -76,7 +94,7 @@ const fetchFont = (file) => {
   if (!bytesCache.has(file)) bytesCache.set(file, fetch(FONT_DIR + file).then((r) => { if (!r.ok) throw new Error(`Font ${file} is missing`); return r.arrayBuffer(); }));
   return bytesCache.get(file);
 };
-// EucrosiaUPC or Angsana New from this computer (Chrome/Edge, after the user allows "fonts"); null when not possible.
+// A Microsoft font (EucrosiaUPC, Angsana New, Tahoma, ...) from this computer (Chrome/Edge, after the user allows "fonts"); null when not possible.
 async function localFont(names) {
   try {
     if (!window.queryLocalFonts) return null;
@@ -124,7 +142,7 @@ export async function textWriter(pdf, PDFLib) {
         if (!locals.has(family)) locals.set(family, await localFont(f.local));
         const got = locals.get(family);
         bytes = got?.[f.local[st]] || got?.[f.local[st & 1]] || got?.[f.local[0]];
-        if (!bytes) { notes.add(`${family} is not available here, so TH Sarabun New was used`); return face(f.fallback, st); }
+        if (!bytes) { notes.add(`${family} is not available here, so ${f.fallback} was used`); return face(f.fallback, st); }
         synthB = !!(st & 1) && !got[f.local[st]] && !got[f.local[1]]; synthI = !!(st & 2) && !got[f.local[st]];
       } else {
         const src = f.files || f; // a user's font: its bytes; a site font: its file names
@@ -264,8 +282,13 @@ async function place(pg, f, t, p, size, color, PDFLib) {
 // The site's font for a font name found in a PDF: the same family when the site has it, else the nearest
 // ("Angsana New" -> TH Sarabun New, "Cambria" -> Times New Roman, "Aptos" -> Arial).
 const fkey = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+// v2.21: a PDF's font name without its subset tag and style ("ABCDEF+LINESeedSansTH-Bold", "Arial-BoldMT").
+const bare = (n) => fkey(String(n).replace(/^[A-Z]{6}\+/, '').replace(/[-,](?:regular|bold|italic|oblique|bolditalic|boldoblique|semibold|medium|light|black|rg|bd)\w*$/i, '').replace(/(?:ps)?mt$/i, ''));
+// The site's own entry for a PDF font name, or null (v2.21: an edited paragraph keeps its real font when we have it).
+export const ownFont = (name) => Object.keys(FACES).find((f) => fkey(f) === fkey(name) || fkey(f) === bare(name)) || null;
 export function siteFont(name) {
-  const hit = Object.keys(FACES).find((f) => fkey(f) === fkey(name)); if (hit) return hit;
+  const hit = Object.keys(FACES).find((f) => fkey(f) === fkey(name) || fkey(f) === bare(name)); if (hit) return hit;
+  if (/lineseed/.test(bare(name))) return 'LINE Seed Sans TH';
   return /upc|psk|new$|thai|angsana|cordia|browallia|leelawadee|tahoma|kanit|prompt|mitr|sarabun|th /i.test(name) ? 'TH Sarabun New'
     : /times|georgia|cambria|garamond|serif|book|minion/i.test(name) ? 'Times New Roman' : 'Arial';
 }

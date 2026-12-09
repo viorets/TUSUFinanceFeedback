@@ -139,7 +139,7 @@ function side(el) {
   box.querySelector('[data-side-x]').onclick = () => setSide(el, false, true);
   dragSide(host, box);
   const actions = $('[data-actions]', el);
-  if (actions && !actions.querySelector('[data-card]')) actions.insertAdjacentHTML('afterbegin', `<button type="button" class="btn plain" data-card aria-controls="mk-side">${CARD_IC}${esc(CARD())}</button>`);
+  if (actions && !actions.querySelector('[data-card]')) actions.insertAdjacentHTML('afterbegin', `<button type="button" class="btn plain" data-card aria-controls="mk-side" title="${esc(tr('Show or hide the card data beside the file', 'แสดงหรือซ่อนข้อมูลการ์ดข้างไฟล์'))}">${CARD_IC}${esc(CARD())}</button>`);
   const help = host.querySelector('#mk-help'); // the PDF bar: also there in full screen
   if (help && !host.querySelector('#mk-card')) help.insertAdjacentHTML('beforebegin', `<button type="button" id="mk-card" class="vt-ic" data-card aria-controls="mk-side" title="${esc(CARD())}" aria-label="${esc(CARD())}">${CARD_IC}</button>`);
   el.querySelectorAll('[data-card]').forEach((b) => { b.onclick = () => setSide(el, box.hidden, true); });
@@ -306,9 +306,9 @@ async function openPdf(el, { restore = false, blank = false } = {}) {
   if (usable && !restore && !blank) {
     earlier(el, local.at, '', () => openPdf(el, { restore: true }), () => writeLocal(null));
   }
-  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
-    ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
-    <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
+  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl" title="${esc(tr('Download the file with your edits to this device', 'ดาวน์โหลดไฟล์พร้อมการแก้ไขลงเครื่องนี้'))}">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
+    ${allBtn()}<button class="btn" data-a="site" title="${esc(tr('Save your edits to the site and keep editing', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วแก้ต่อ'))}">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
+    <button class="btn primary" data-a="quit" title="${esc(tr('Save your edits to the site and go back to the organization page', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วกลับไปหน้าองค์กร'))}">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   const help = el.querySelector('#mk-help'); if (help) helpPop(help, pdfTips());
   addNumberCheck($('[data-root] .mk', el), st.ed, { t: tr, status: (m) => status(el, esc(m)) }); // read only (v2.19)
@@ -408,10 +408,10 @@ async function openOffice(el, { fresh = false, page = false, restore = false } =
   }
   const app = st.kind === 'xlsx' ? 'Google Sheets' : 'Google Docs';
   $('[data-actions]', el).innerHTML = `<button class="btn plain" data-a="google" title="${esc(tr('For bigger changes (inserting rows, pictures, ...): edit a Google copy instead', 'สำหรับการแก้ไขใหญ่ (แทรกแถว รูปภาพ ฯลฯ): แก้ไขในสำเนา Google แทน'))}">${icon('ext', 16)}${tr('Open in {app} instead', 'เปิดใน {app} แทน', { app })}</button>
-    ${st.local ? `<button class="btn plain" data-a="fresh">${tr('Discard draft', 'ทิ้งฉบับร่าง')}</button>` : ''}
-    <button class="btn" data-a="dl">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
-    ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
-    <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
+    ${st.local ? `<button class="btn plain" data-a="fresh" title="${esc(tr('Throw away the draft kept on this device and open the saved file', 'ทิ้งฉบับร่างในเครื่องนี้ แล้วเปิดไฟล์ที่บันทึกไว้'))}">${tr('Discard draft', 'ทิ้งฉบับร่าง')}</button>` : ''}
+    <button class="btn" data-a="dl" title="${esc(tr('Download the file with your edits to this device', 'ดาวน์โหลดไฟล์พร้อมการแก้ไขลงเครื่องนี้'))}">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
+    ${allBtn()}<button class="btn" data-a="site" title="${esc(tr('Save your edits to the site and keep editing', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วแก้ต่อ'))}">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
+    <button class="btn primary" data-a="quit" title="${esc(tr('Save your edits to the site and go back to the organization page', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วกลับไปหน้าองค์กร'))}">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   side(el);
 }
@@ -493,16 +493,16 @@ async function openGoogle(el, { id = st.id, out = null, note = '' } = {}) {
   $('[data-root]', el).classList.remove('mk-office');
   $('[data-root]', el).innerHTML = `<section class="group mk-steps">${note ? `<p class="notice blue mk-note">${icon('check', 18)}<span>${esc(note)}</span></p>` : ''}<ol>
       <li>${tr('Open the copy in {app} and make your changes. Google saves them as you type.', 'เปิดสำเนาใน {app} แล้วแก้ไข Google จะบันทึกให้อัตโนมัติ', { app })}
-        <p><a class="btn primary" href="${esc(out.url)}" target="_blank" rel="noopener">${icon('ext', 16)}${tr('Open in {app}', 'เปิดใน {app}', { app })}</a></p></li>
+        <p><a class="btn primary" href="${esc(out.url)}" target="_blank" rel="noopener" title="${esc(tr('Open the Google copy in a new tab', 'เปิดสำเนา Google ในแท็บใหม่'))}">${icon('ext', 16)}${tr('Open in {app}', 'เปิดใน {app}', { app })}</a></p></li>
       <li>${tr('Come back to this tab and press Save. The file is saved into its card on the organization page.', 'กลับมาที่แท็บนี้แล้วกดบันทึก ไฟล์จะถูกบันทึกลงในการ์ดของหน้าองค์กร')}</li>
     </ol>
     ${st.kind === 'xlsx' ? `<p class="muted small mk-lock">${icon('lock', 14)}${tr('The form’s locks (protected sheets, locked cells, password) are put back from the original when you save.', 'การล็อกของแบบฟอร์ม (ชีตที่ป้องกัน เซลล์ที่ล็อก รหัสผ่าน) จะถูกใส่กลับจากไฟล์ต้นฉบับเมื่อบันทึก')}</p>` : ''}
     <p class="muted small">${tr('Everyone who opens this file here edits the same copy.', 'ทุกคนที่เปิดไฟล์นี้จากที่นี่จะแก้ไขสำเนาเดียวกัน')}</p>
-    <p><button class="btn plain" data-back>${tr('Edit in this page instead', 'แก้ไขในหน้านี้แทน')}</button></p></section>`;
+    <p><button class="btn plain" data-back title="${esc(tr('Go back to editing the file in this page', 'กลับไปแก้ไขไฟล์ในหน้านี้'))}">${tr('Edit in this page instead', 'แก้ไขในหน้านี้แทน')}</button></p></section>`;
   $('[data-back]', el).onclick = () => { st.copy = ''; openOffice(el, { page: true }).catch((err) => errorBox(err.message, tr('Couldn’t open', 'เปิดไม่สำเร็จ'))); };
-  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
-    ${allBtn()}<button class="btn" data-a="site">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
-    <button class="btn primary" data-a="quit">${tr('Save and quit', 'บันทึกและออก')}</button>`;
+  $('[data-actions]', el).innerHTML = `<button class="btn" data-a="dl" title="${esc(tr('Download the file with your edits to this device', 'ดาวน์โหลดไฟล์พร้อมการแก้ไขลงเครื่องนี้'))}">${icon('download', 16)}${tr('Download', 'ดาวน์โหลด')}</button>
+    ${allBtn()}<button class="btn" data-a="site" title="${esc(tr('Save your edits to the site and keep editing', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วแก้ต่อ'))}">${icon('upload', 16)}${tr('Save', 'บันทึก')}</button>
+    <button class="btn primary" data-a="quit" title="${esc(tr('Save your edits to the site and go back to the organization page', 'บันทึกการแก้ไขเข้าเว็บไซต์ แล้วกลับไปหน้าองค์กร'))}">${tr('Save and quit', 'บันทึกและออก')}</button>`;
   $('[data-actions]', el).onclick = (e) => act(el, e.target.closest('[data-a]')?.dataset.a);
   side(el);
 }
@@ -803,8 +803,8 @@ function showPassed(el, who) {
   $('[data-retry]', el).onclick = () => reopen(el).catch((err) => errorBox(err.message));
 }
 function readOnlyActions(el) {
-  $('[data-actions]', el).innerHTML = `<button class="btn" data-view>${icon('eye', 16)}${esc(tr('View', 'ดู'))}</button>
-    <a class="btn" href="${esc(downloadUrl(st.id))}" download rel="noopener">${icon('download', 16)}${esc(tr('Download', 'ดาวน์โหลด'))}</a>`;
+  $('[data-actions]', el).innerHTML = `<button class="btn" data-view title="${esc(tr('Open the file to read it', 'เปิดไฟล์เพื่ออ่าน'))}">${icon('eye', 16)}${esc(tr('View', 'ดู'))}</button>
+    <a class="btn" href="${esc(downloadUrl(st.id))}" download rel="noopener" title="${esc(tr('Download the file to this device', 'ดาวน์โหลดไฟล์ลงเครื่องนี้'))}">${icon('download', 16)}${esc(tr('Download', 'ดาวน์โหลด'))}</a>`;
   $('[data-actions]', el).onclick = (e) => {
     if (e.target.closest('[data-view]')) openPreview({ preview: previewUrl(st.id), view: viewUrl(st.id), dl: downloadUrl(st.id), title: st.name });
   };

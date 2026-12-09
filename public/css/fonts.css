@@ -25,14 +25,14 @@
 @font-face { font-family: "Calibri"; src: local("Calibri Bold"), url("../fonts/Carlito-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "Calibri"; src: local("Calibri Italic"), url("../fonts/Carlito-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "Calibri"; src: local("Calibri Bold Italic"), url("../fonts/Carlito-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
-@font-face { font-family: "Arial"; src: local("Arial"), url("../fonts/Arimo-VF.ttf") format("truetype"); font-weight: 400 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Arial"; src: local("Arial Italic"), url("../fonts/Arimo-Italic-VF.ttf") format("truetype"); font-weight: 400 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "Arial"; src: local("Arial"), url("../fonts/Arimo-VF.ttf") format("truetype"); unicode-range: U+0000-0DFF, U+0E80-10FFFF; font-weight: 400 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Arial"; src: local("Arial Italic"), url("../fonts/Arimo-Italic-VF.ttf") format("truetype"); unicode-range: U+0000-0DFF, U+0E80-10FFFF; font-weight: 400 700; font-style: italic; font-display: swap; }
 @font-face { font-family: "Times New Roman"; src: local("Times New Roman"), url("../fonts/Tinos-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Times New Roman"; src: local("Times New Roman Bold"), url("../fonts/Tinos-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "Times New Roman"; src: local("Times New Roman Italic"), url("../fonts/Tinos-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "Times New Roman"; src: local("Times New Roman Bold Italic"), url("../fonts/Tinos-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
-@font-face { font-family: "Tahoma"; src: local("Tahoma"), url("../fonts/Arimo-VF.ttf") format("truetype"); font-weight: 400 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Tahoma"; src: local("Tahoma Italic"), url("../fonts/Arimo-Italic-VF.ttf") format("truetype"); font-weight: 400 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "Tahoma"; src: local("Tahoma"), url("../fonts/Arimo-VF.ttf") format("truetype"); unicode-range: U+0000-0DFF, U+0E80-10FFFF; font-weight: 400 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Tahoma"; src: local("Tahoma Italic"), url("../fonts/Arimo-Italic-VF.ttf") format("truetype"); unicode-range: U+0000-0DFF, U+0E80-10FFFF; font-weight: 400 700; font-style: italic; font-display: swap; }
 @font-face { font-family: "Leelawadee UI"; src: local("Leelawadee UI"), url("../fonts/NotoSansThai-VF.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Angsana New"; src: local("Angsana New"), url("../fonts/THSarabunPSK-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Angsana New"; src: local("Angsana New Bold"), url("../fonts/THSarabunPSK-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
@@ -42,3 +42,34 @@
 @font-face { font-family: "Cordia New"; src: local("Cordia New Bold"), url("../fonts/THSarabunPSK-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "Cordia New"; src: local("Cordia New Italic"), url("../fonts/THSarabunPSK-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "Cordia New"; src: local("Cordia New Bold Italic"), url("../fonts/THSarabunPSK-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
+
+/* v2.21 (9 Dec 2026), from the fonts found in 54 Word files and 337 PDFs on file: Thai in a looped sans (Tahoma,
+   Arial Unicode MS, Thonburi, Browallia, Leelawadee) takes Noto Sans Thai Looped, which looks like them (Noto Sans Thai
+   and LINE Seed are loopless). Arial has no Thai: Word shows its Thai in Tahoma, so the same here. Cambria -> Caladea,
+   Georgia -> Gelasio (metric-compatible, SIL OFL); Prompt (SIL OFL) as it is. Files from github.com/google/fonts. */
+@font-face { font-family: "Noto Sans Thai Looped"; src: local("Noto Sans Thai Looped"), url("../fonts/NotoSansThaiLooped-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Noto Sans Thai Looped"; src: local("Noto Sans Thai Looped Bold"), url("../fonts/NotoSansThaiLooped-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Tahoma"; src: local("Tahoma"), url("../fonts/NotoSansThaiLooped-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Tahoma"; src: local("Tahoma Bold"), url("../fonts/NotoSansThaiLooped-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Arial"; src: local("Tahoma"), url("../fonts/NotoSansThaiLooped-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Arial"; src: local("Tahoma Bold"), url("../fonts/NotoSansThaiLooped-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Arial Unicode MS"; src: local("Arial Unicode MS"), url("../fonts/Arimo-VF.ttf") format("truetype"); font-weight: 400 700; font-style: normal; unicode-range: U+0000-0DFF, U+0E80-10FFFF; font-display: swap; }
+@font-face { font-family: "Arial Unicode MS"; src: local("Arial Unicode MS"), url("../fonts/NotoSansThaiLooped-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Arial Unicode MS"; src: local("Arial Unicode MS Bold"), url("../fonts/NotoSansThaiLooped-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Thonburi"; src: local("Thonburi"), url("../fonts/NotoSansThaiLooped-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Thonburi"; src: local("Thonburi Bold"), url("../fonts/NotoSansThaiLooped-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Leelawadee"; src: local("Leelawadee"), url("../fonts/NotoSansThaiLooped-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Leelawadee"; src: local("Leelawadee Bold"), url("../fonts/NotoSansThaiLooped-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; unicode-range: U+0E00-0E7F; font-display: swap; }
+@font-face { font-family: "Browallia New"; src: local("Browallia New"), url("../fonts/THSarabunPSK-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Browallia New"; src: local("Browallia New Bold"), url("../fonts/THSarabunPSK-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Calibri Light"; src: local("Calibri Light"), url("../fonts/Carlito-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Cambria"; src: local("Cambria"), url("../fonts/Caladea-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Cambria"; src: local("Cambria Bold"), url("../fonts/Caladea-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Cambria"; src: local("Cambria Italic"), url("../fonts/Caladea-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Cambria"; src: local("Cambria Bold Italic"), url("../fonts/Caladea-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "Georgia"; src: local("Georgia"), url("../fonts/Gelasio-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Georgia"; src: local("Georgia Bold"), url("../fonts/Gelasio-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Georgia"; src: local("Georgia Italic"), url("../fonts/Gelasio-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Georgia"; src: local("Georgia Bold Italic"), url("../fonts/Gelasio-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "Prompt"; src: local("Prompt"), url("../fonts/Prompt-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Prompt"; src: local("Prompt Bold"), url("../fonts/Prompt-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }

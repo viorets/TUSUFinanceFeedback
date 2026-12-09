@@ -703,7 +703,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       </div>
       <div class="de-group de-emode" role="group" aria-label="${t('New text', 'ข้อความใหม่')}"><span class="de-cap" aria-hidden="true">${t('New text:', 'ข้อความใหม่:')}</span>
         <button type="button" data-emode="markup" aria-pressed="true" title="${t('Typed text in the feedback colour', 'ข้อความที่พิมพ์เป็นสีความเห็น')}">${t('Markup', 'มาร์กอัป')}</button><button type="button" data-emode="edit" aria-pressed="false" title="${t('Typed text takes the format of the text before it', 'ข้อความที่พิมพ์ใช้รูปแบบของข้อความก่อนหน้า')}">${t('Edit', 'แก้ไข')}</button>
-        <button type="button" id="de-apply" title="${t(`Give the selected text (or the paragraph with the cursor, or the picked text box) the default style: ${D.font}, ${D.color}. You can change it afterwards.`, `ใช้รูปแบบมาตรฐานกับข้อความที่เลือก (หรือย่อหน้าที่มีเคอร์เซอร์ หรือกล่องข้อความที่เลือก): ${D.font} สี ${D.color} เปลี่ยนภายหลังได้`)}">${t('Apply default style', 'ใช้รูปแบบมาตรฐาน')}</button>
+        <button type="button" id="de-apply" title="${t(`Default style (${D.font}, ${D.size} pt, ${D.color}): with a cursor, for what you type next; with text selected (or a text box picked), for that text`, `รูปแบบมาตรฐาน (${D.font} ${D.size} pt สี ${D.color}): ถ้ามีแค่เคอร์เซอร์ ใช้กับข้อความที่พิมพ์ต่อ ถ้าเลือกข้อความ (หรือเลือกกล่องข้อความ) ใช้กับข้อความนั้น`)}">${t('Apply default style', 'ใช้รูปแบบมาตรฐาน')}</button>
       </div>
       <div class="de-group" role="group" aria-label="${t('Page', 'หน้า')}">
         <button type="button" id="de-hf" aria-pressed="false" title="${t('Type in the headers and footers', 'พิมพ์ในหัวกระดาษและท้ายกระดาษ')}">${t('Header & footer', 'หัว/ท้ายกระดาษ')}</button><button type="button" id="de-pn" title="${t('Page numbers: format, first number, start and stop page', 'เลขหน้า: รูปแบบ เลขแรก หน้าเริ่มและหน้าสุดท้าย')}">${t('Page numbers', 'เลขหน้า')}</button>
@@ -740,7 +740,12 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   function swapPara(old, fresh) {
     const sc = root.querySelector('.de-doc'); const top = sc?.scrollTop;
     fresh.style.transform = old.style.transform;
-    old.replaceWith(fresh); if (sc && sc.scrollTop !== top) sc.scrollTop = top;
+    const split = !!old.querySelector('.de-pgsp');
+    old.replaceWith(fresh);
+    // v2.21 (9 Dec): a paragraph split across two pages is split again now, not 120 ms later: in between it showed
+    // unsplit (running over the page gap), so it jumped back and forth with each key
+    if (split) paginate();
+    if (sc && sc.scrollTop !== top) sc.scrollTop = top;
   }
   items.forEach((it) => { it.text = textOf(it.div); }); // read once the page is laid out
   shapes.forEach(draw);
@@ -789,7 +794,8 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   function commit(i) {
     const it = items[i]; const text = textOf(it.div);
     const typed = setText(it.p, text);
-    if (markup && !it.div.closest('.de-shape')) for (const [s, e] of typed) for (const run of isolate(it.p, s, e)) SET.color(D.color)(rPrOf(run));
+    const ty = typingStyle(it.div);
+    if (ty.color || ty.font || ty.size) for (const [s, e] of typed) for (const run of isolate(it.p, s, e)) { const rp = rPrOf(run); if (ty.font) SET.font(ty.font)(rp); if (ty.size) SET.size(ty.size)(rp); if (ty.color) SET.color(ty.color)(rp); }
     mergeRuns(it.p);
     pieces.set(it.p, collect(it.p));
     it.text = text; dirty = true;
@@ -922,6 +928,14 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   // ---------- text formatting ----------
   // The last text selection on the page is kept, as picking a font or colour takes the focus away from the page.
   let saved = null;
+  // v2.21 (9 Dec): the style of the next typed text, as in Word: a font, size or colour picked (or Apply default style)
+  // with only a cursor. Kept while typing on; a click in the page, an arrow key or another mode ends it.
+  let pend = null;
+  // Markup: typed text in the admin's default colour (and font and size, when the site gives them); in a text box
+  // only what was picked. Then the picked style on top.
+  const typingStyle = (div) => ({ ...(markup && !div.closest('.de-shape') ? { color: D.color, ...(defaults.font ? { font: D.font, size: D.size } : {}) } : {}), ...(pend || {}) });
+  page.addEventListener('pointerdown', () => { pend = null; }, true);
+  page.addEventListener('keydown', (e) => { if (/^(Arrow|Home$|End$|Page)/.test(e.key)) pend = null; }, true);
   const hex = (rgb) => { const m = rgb.match(/\d+/g); return m ? `#${m.slice(0, 3).map((n) => (+n).toString(16).padStart(2, '0')).join('')}` : '#000000'; };
   function show(node) { // the toolbar shows the font, size and colour at the selection
     const el = node.nodeType === 1 ? node : node.parentElement; const cs = getComputedStyle(el);
@@ -932,6 +946,9 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     if (![...ss.options].some((o) => +o.value === pt)) ss.append(new Option(pt, pt));
     ss.value = String(pt);
     $('de-color').value = hex(cs.color);
+    if (pend?.font) { if (![...fs.options].some((o) => o.value === pend.font)) fs.append(new Option(pend.font, pend.font)); fs.value = pend.font; }
+    if (pend?.size) { if (![...ss.options].some((o) => +o.value === +pend.size)) ss.append(new Option(pend.size, pend.size)); ss.value = String(pend.size); }
+    if (pend?.color) $('de-color').value = pend.color.toLowerCase();
   }
   const onSelection = () => {
     if (!page.isConnected) { document.removeEventListener('selectionchange', onSelection); return; }
@@ -1010,10 +1027,19 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     size: (pt) => (rPr) => { prop(rPr, 'sz', { val: Math.round(pt * 2) }); prop(rPr, 'szCs', { val: Math.round(pt * 2) }); },
     color: (c) => (rPr) => prop(rPr, 'color', { val: c.slice(1).toUpperCase() }, ['themeColor', 'themeTint', 'themeShade']),
   };
-  function format(set, { para = false } = {}) {
+  function format(set, { pick = null } = {}) {
     const r = saved?.startContainer.isConnected ? saved : null;
     let targets = [];
-    if (sel?.kind === 'box' && (!r || r.collapsed || !sel.el.contains(r.startContainer))) {
+    const caretIn = r?.collapsed && items.find((it) => it.div.isConnected && it.div.contains(r.startContainer));
+    if (pick && caretIn) { // only a cursor: the next typed text takes it (v2.21, 9 Dec)
+      pend = { ...(pend || {}), ...pick };
+      const keep = r.cloneRange(); caretIn.div.closest('[contenteditable]:not([contenteditable="false"])')?.focus({ preventScroll: true });
+      const s = getSelection(); s.removeAllRanges(); s.addRange(keep); saved = keep.cloneRange(); // typing goes on where it was
+      show(r.startContainer);
+      note(t('What you type next takes this style', 'ข้อความที่พิมพ์ต่อจากนี้จะใช้รูปแบบนี้'));
+      return;
+    }
+    if (sel?.kind === 'box' && (!r || !sel.el.contains(r.startContainer))) {
       // A picked text box with no text selected in it: all its text.
       items.forEach((it, i) => { if (it.div.isConnected && sel.el.contains(it.div)) targets.push({ i, s: 0, e: Infinity, all: true }); });
     } else if (r && !r.collapsed) {
@@ -1023,11 +1049,8 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
         const e = d.contains(r.endContainer) ? lenTo(d, r.endContainer, r.endOffset) : Infinity;
         if (e > s) targets.push({ i, s, e, all: s === 0 && e === Infinity });
       });
-    } else if (para && r) { // Apply default style with only a cursor: its whole paragraph
-      const i = items.findIndex((it) => it.div.isConnected && it.div.contains(r.startContainer));
-      if (i >= 0) targets.push({ i, s: 0, e: Infinity, all: true });
     }
-    if (!targets.length) { note(t('Select some text first (or pick a text box), then choose the font, size or colour', 'เลือกข้อความก่อน (หรือเลือกกล่องข้อความ) แล้วจึงเลือกแบบอักษร ขนาด หรือสี')); return; }
+    if (!targets.length) { note(t('Click in the text or select some (or pick a text box), then choose the font, size or colour', 'แตะในข้อความหรือเลือกข้อความ (หรือเลือกกล่องข้อความ) แล้วจึงเลือกแบบอักษร ขนาด หรือสี')); return; }
     checkpoint();
     for (const t of targets) {
       const it = items[t.i];
@@ -1042,9 +1065,6 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
     const first = targets[0], last = targets[targets.length - 1];
     if (!first.all) { // keep the same text selected, for the next change
       const range = document.createRange(); range.setStart(...pointAt(items[first.i].div, first.s)); range.setEnd(...pointAt(items[last.i].div, last.e));
-      const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
-    } else if (para && !sel) { // Apply default style on a paragraph: the cursor goes back to its start
-      const range = document.createRange(); range.setStart(...pointAt(items[first.i].div, 0)); range.collapse(true);
       const s = getSelection(); s.removeAllRanges(); s.addRange(range); saved = range.cloneRange();
     }
   }
@@ -1087,12 +1107,14 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   }
   root.querySelector('.de-jc').addEventListener('pointerdown', (e) => { if (e.target.closest('[data-jc]')) e.preventDefault(); }); // keep the cursor in the page
   root.querySelector('.de-jc').addEventListener('click', (e) => { const b = e.target.closest('[data-jc]'); if (b) setJc(b.dataset.jc); });
-  $('de-font').addEventListener('change', (e) => format(SET.font(e.target.value)));
-  $('de-size').addEventListener('change', (e) => format(SET.size(+e.target.value)));
-  $('de-color').addEventListener('change', (e) => format(SET.color(e.target.value)));
-  // Apply default style (v2.21): the default font and text colour, once (one Undo step); nothing stays locked.
+  $('de-font').addEventListener('change', (e) => format(SET.font(e.target.value), { pick: { font: e.target.value } }));
+  $('de-size').addEventListener('change', (e) => format(SET.size(+e.target.value), { pick: { size: +e.target.value } }));
+  $('de-color').addEventListener('change', (e) => format(SET.color(e.target.value), { pick: { color: e.target.value } }));
+  // Apply default style (v2.21; 9 Dec: for what comes next): with only a cursor, the next typed text takes the
+  // default font, size and colour; selected text (or a picked text box) takes them at once (one Undo step).
+  $('de-apply').addEventListener('pointerdown', (e) => e.preventDefault()); // the cursor stays in the page
   $('de-apply').addEventListener('click', () => {
-    format((rPr) => { SET.font(D.font)(rPr); SET.color(D.color)(rPr); }, { para: true });
+    format((rPr) => { SET.font(D.font)(rPr); SET.size(D.size)(rPr); SET.color(D.color)(rPr); }, { pick: { font: D.font, size: D.size, color: D.color } });
     if (saved?.startContainer.isConnected) show(saved.startContainer);
   });
 
@@ -1599,7 +1621,7 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
   // Kept in this browser.
   function showMode() { root.querySelectorAll('[data-emode]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.emode === 'markup') === markup))); }
   root.querySelector('.de-emode').onclick = (e) => {
-    const b = e.target.closest('[data-emode]'); if (!b) return; markup = b.dataset.emode === 'markup';
+    const b = e.target.closest('[data-emode]'); if (!b) return; markup = b.dataset.emode === 'markup'; pend = null;
     try { localStorage.setItem('fb-de-markup', markup ? '1' : '0'); } catch { /* not kept */ }
     showMode(); note(markup ? t('Markup: typed text is in the feedback colour', 'มาร์กอัป: ข้อความที่พิมพ์เป็นสีความเห็น') : t('Edit: typed text takes the format of the text before it', 'แก้ไข: ข้อความที่พิมพ์ใช้รูปแบบของข้อความก่อนหน้า'));
   };

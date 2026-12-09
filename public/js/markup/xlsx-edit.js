@@ -162,7 +162,7 @@ export async function openXlsxEditor(root, bytes) {
       { label: 'Freeze panes', items: [{ select: 'xe-freeze', title: 'Freeze panes', options: [['', 'Freeze panes…'], ['row', 'Freeze top row'], ['col', 'Freeze first column'], ['sel', 'Freeze at selection'], ['off', 'Unfreeze']], width: 160 }] },
     ] },
   ];
-  const tabs = wb.worksheets.map((s, i) => `<button type="button" role="tab" class="xe-tab" data-i="${i}">${esc(s.name)}</button>`).join('');
+  const tabs = wb.worksheets.map((s, i) => `<button type="button" role="tab" class="xe-tab" data-i="${i}" title="Sheet: ${esc(s.name)}">${esc(s.name)}</button>`).join('');
   root.innerHTML = `<div class="oe xe"><div class="oe-bar xe-bar"><div class="xe-top"></div>
       <div class="xe-fxrow"><input id="xe-name" class="xe-name" aria-label="Name Box: the selected cell or range; type an address and press Enter to go there" autocomplete="off" spellcheck="false">
         <span class="xe-fxl" aria-hidden="true">fx</span>
@@ -175,6 +175,10 @@ export async function openXlsxEditor(root, bytes) {
   const box = $('.oe'); const grid = $('#xe-grid'); const canvas = $('.xe-canvas'); const fxin = $('#xe-fxin'); const nameBox = $('#xe-name');
   // On touch screens the 44 px ribbon wraps to four rows, so it starts folded (antislop audit 004 #1).
   const rb = ribbon(spec, 'xe', 1, { folded: matchMedia('(pointer: coarse)').matches }); $('.xe-top').append(rb);
+  // v2.21 (9 Dec): hover text on the ribbon tabs, the Name Box and the formula bar
+  rb.querySelectorAll('.rb-tab').forEach((b) => { if (!b.title) b.title = `${b.textContent.trim()}: show these tools`; });
+  nameBox.title = 'Name Box: the selected cell or range; type an address (B4, A1:C9) and press Enter to go there';
+  fxin.title = 'Formula bar: the value or formula of the selected cell; type here and press Enter';
   const tools = document.createElement('span'); tools.className = 'oe-tools'; tools.innerHTML = viewBar('xe', undefined, { help: true }); $('.xe-top').append(tools);
   const zoom = cssZoom(box, grid, () => canvas, 'xe');
   fullScreen(box, 'xe', 'oe-full');
@@ -253,7 +257,7 @@ export async function openXlsxEditor(root, bytes) {
     const range = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; };
     const fRows = range(1, fr), fCols = range(1, fc), bRows = range(r0, r1), bCols = range(c0, c1);
     const s = norm(v.sel);
-    A.a00.innerHTML = '<button type="button" class="xh xcorner" aria-label="Select all" data-all="1"></button>';
+    A.a00.innerHTML = '<button type="button" class="xh xcorner" aria-label="Select all" title="Select all cells" data-all="1"></button>';
     A.a01.innerHTML = colHeads(fCols, 1, s); A.a02.innerHTML = colHeads(bCols, fc + 1, s);
     A.a10.innerHTML = rowHeads(fRows, 1, s); A.a20.innerHTML = rowHeads(bRows, fr + 1, s);
     A.a11.innerHTML = cells(fRows, fCols, 1, 1, s); A.a12.innerHTML = cells(fRows, bCols, 1, fc + 1, s);

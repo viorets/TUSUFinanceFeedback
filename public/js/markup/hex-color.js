@@ -57,6 +57,7 @@ export function pairHex(input) {
   f.type = 'text'; f.className = 'hex-in'; f.maxLength = 7; f.spellcheck = false;
   f.autocomplete = 'off'; f.setAttribute('autocapitalize', 'off'); f.setAttribute('aria-label', `${input.getAttribute('aria-label') || input.title || input.closest('label')?.title || 'Colour'}: HEX`); // each one says which colour
   f.placeholder = '#rrggbb';
+  f.title = 'Colour as a code, e.g. #990000 (สีเป็นรหัส)'; // v2.21: hover text
   input.after(f);
   const sync = () => { f.value = input.value; f.removeAttribute('aria-invalid'); };
   const apply = () => {

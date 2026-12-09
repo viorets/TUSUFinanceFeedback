@@ -16,7 +16,7 @@
 // filling (Feedback passes all false).
 import { normHex, pairHex } from './hex-color.js';
 import { clipboardImage, dropStamp, keepStamp, pasteFailed, recentStamps, stampImage } from './signatures.js';
-import { SPREAD, addFontFile, fontFile, fontStack, lineRuns, loadFontkit, loadUserFonts, siteFont, spreadPieces, textWriter } from './pdf-realtext.js';
+import { SPREAD, addFontFile, fontFile, fontStack, lineRuns, loadFontkit, loadUserFonts, ownFont, siteFont, spreadPieces, textWriter } from './pdf-realtext.js';
 import { currentTheme } from './themes.js';
 import { pageParagraphs } from './pdf-text.js';
 import { STYLES as TABLE_STYLES, looks } from './word-table.js';
@@ -282,6 +282,30 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   const mk = root.querySelector('.mk');
   const pagesEl = root.querySelector('#mk-pages');
   const $ = (s) => root.querySelector(s);
+  // v2.21 (9 Dec): every tool and box says what it does on hover (and to screen readers); a box's label shows it too
+  const TIPS = [
+    ['[data-tool="select"]', 'Select: pick a mark to move, resize or delete it', 'เลือก: แตะเครื่องหมายเพื่อย้าย ปรับขนาด หรือลบ'],
+    ['[data-tool="edit"]', 'Edit text: click a paragraph of the PDF to change its words', 'แก้ข้อความ: แตะย่อหน้าใน PDF เพื่อแก้คำ'],
+    ['[data-tool="text"]', 'Text box: click the page and type a note', 'กล่องข้อความ: แตะบนหน้าแล้วพิมพ์ข้อความ'],
+    ['[data-tool="highlight"]', 'Highlight: drag over text in the PDF', 'ไฮไลต์: ลากผ่านข้อความใน PDF'],
+    ['[data-tool="pen"]', 'Draw: draw freehand on the page', 'วาด: วาดด้วยมือบนหน้า'],
+    ['[data-tool="line"]', 'Line: drag to draw a straight line (Shift: 45° steps)', 'เส้น: ลากเพื่อวาดเส้นตรง (Shift: ทีละ 45°)'],
+    ['[data-tool="arrow"]', 'Arrow: drag to draw an arrow (Shift: 45° steps)', 'ลูกศร: ลากเพื่อวาดลูกศร (Shift: ทีละ 45°)'],
+    ['[data-tool="rect"]', 'Rectangle: drag to draw a box', 'สี่เหลี่ยม: ลากเพื่อวาดกรอบ'],
+    ['[data-tool="table"]', 'Table: click the page to add a table', 'ตาราง: แตะบนหน้าเพื่อเพิ่มตาราง'],
+    ['#mk-hl', 'Highlight the text selected in the box', 'ไฮไลต์ข้อความที่เลือกในกล่อง'],
+    ['#mk-f', 'Font of the picked text box, and of new ones', 'แบบอักษรของกล่องข้อความที่เลือก และของกล่องใหม่'],
+    ['#mk-s', 'Text size of the picked text box, and of new ones (6–72 pt)', 'ขนาดตัวอักษรของกล่องที่เลือก และของกล่องใหม่ (6–72 pt)'],
+    ['#mk-c', 'Colour of the picked mark or selected text, and of new ones', 'สีของเครื่องหมายหรือข้อความที่เลือก และของที่สร้างใหม่'],
+    ['#mk-hc', 'Highlight colour', 'สีไฮไลต์'],
+    ['#mk-o', 'Highlight opacity: lower shows more of the text under it', 'ความทึบของไฮไลต์: น้อยลงจะเห็นข้อความด้านล่างชัดขึ้น'],
+    ['#mk-w', 'Line width of drawings, lines, arrows and rectangles', 'ความหนาเส้นของการวาด เส้น ลูกศร และสี่เหลี่ยม'],
+    ['#mk-ta', 'Table accent colour', 'สีเน้นของตาราง'],
+  ];
+  for (const [q, en, th] of TIPS) {
+    const el = $(q); if (!el || el.title) continue;
+    el.title = t(en, th); const lb = el.closest('label.mk-ctl'); if (lb && !lb.title) lb.title = el.title;
+  }
   pagesEl.innerHTML = '';
   const syncC = pairHex($('#mk-c')); const syncHC = pairHex($('#mk-hc'));
   floatBar(mk, $('.mk-bar'));
@@ -562,7 +586,7 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
     const m = selMark();
     mk.dataset.mode = mode();
     $('#mk-del').disabled = !st.sel;
-    if (m?.type === 'text' || m?.type === 'table') { $('#mk-s').value = m.size; $('#mk-f').value = fontOf(m); } // the picked box's size and font
+    if (m?.type === 'text' || m?.type === 'table') { $('#mk-s').value = m.size; const f = fontOf(m); if (![...$('#mk-f').options].some((o) => o.value === f)) $('#mk-f').append(new Option(f, f)); $('#mk-f').value = f; } // v2.21: an edited paragraph's font shows even when it isn't in the menu // the picked box's size and font
     showTableOpts();
     $('#mk-c').value = m && m.type !== 'highlight' && m.color ? m.color : textMode() ? st.textColor : st.shapeColor; syncC(); showRecent();
     $('#mk-hc').value = m?.type === 'highlight' ? m.color || HIGHLIGHT : st.hlColor; syncHC();
@@ -772,16 +796,29 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   // locked: the font menu and colour box change it again as usual.
   if ($('#mk-apply')) {
     $('#mk-apply').addEventListener('pointerdown', (e) => e.preventDefault()); // keep the open box open until the click
+    // v2.21 (9 Dec): the default style is for what comes next. Typing in a box with only a cursor: the next typed text
+    // takes the default colour (a box's font and size are the whole box's, so only an empty box takes them too);
+    // with text selected: that text. A picked box not being typed in: the whole box (font, size, colour). Always: new
+    // text boxes start in the default style.
     $('#mk-apply').onclick = async () => {
-      const ed = editingBox(); const id = ed?.dataset.id || (selMark()?.type === 'text' ? st.sel : null);
-      if (!id) { onStatus(t('Pick a text box or an edited paragraph first, then Apply default style', 'เลือกกล่องข้อความหรือย่อหน้าที่แก้ก่อน แล้วกดใช้รูปแบบมาตรฐาน')); return; }
-      ed?.blur(); // its typing goes into the mark first
-      const m = st.marks.find((x) => x.id === id); if (!m) return;
       const color = defaults.textColor || TEXT.color;
       await loadFonts([font0]);
-      snapshot(); m.font = font0; m.color = color;
+      st.font = font0; st.size = textSize; st.textColor = color;
+      $('#mk-s').value = textSize; if ($('#mk-f').value !== font0) $('#mk-f').innerHTML = fontOptions(font0);
+      const ed = editingBox(); const m0 = ed && st.marks.find((x) => x.id === ed.dataset.id);
+      if (ed && m0) {
+        const empty = !readRuns(ed).map((x) => x.t).join('').trim();
+        if (empty) { m0.font = font0; m0.size = textSize; ed.style.fontFamily = fontStack(font0); ed.style.fontSize = `${textSize}px`; }
+        exec('styleWithCSS', true); exec('foreColor', color); // the cursor: the next typed text; a selection: that text
+        onStatus(getSelection().isCollapsed ? t('What you type next is in the default style', 'ข้อความที่พิมพ์ต่อจากนี้ใช้รูปแบบมาตรฐาน') : t('The selected text is in the default colour', 'ข้อความที่เลือกเป็นสีมาตรฐานแล้ว'));
+        return;
+      }
+      const id = selMark()?.type === 'text' ? st.sel : null;
+      if (!id) { onStatus(t('New text boxes start in the default style. To change a box, pick it or type in it, then Apply default style', 'กล่องข้อความใหม่จะใช้รูปแบบมาตรฐาน ถ้าจะเปลี่ยนกล่องเดิม ให้เลือกหรือพิมพ์ในกล่องก่อน แล้วกดใช้รูปแบบมาตรฐาน')); return; }
+      const m = st.marks.find((x) => x.id === id); if (!m) return;
+      snapshot(); m.font = font0; m.size = textSize; m.color = color;
       m.runs = (m.runs || [{ t: m.text || '' }]).map(({ c, ...r }) => r);
-      st.sel = id; st.font = font0; st.textColor = color; changed();
+      st.sel = id; changed();
     };
   }
   const undo = () => { editingBox()?.blur(); if (!st.undo.length) return; st.redo.push(JSON.stringify(st.marks)); st.marks = JSON.parse(st.undo.pop()); st.sel = null; changed(); };
@@ -1316,7 +1353,17 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   // like, as Google Docs and Word export) takes Noto Sans Thai, which looks like them; the rest as siteFont picks.
   function editFont(u) {
     if (!u.fam) return 'Sarabun';
-    if (/[\u0E00-\u0E7F]/.test(u.text || '') && /tahoma|arial|helvetica|leelawadee|segoe|noto ?sans|unicode|microsoft ?sans|kanit|prompt|verdana|calibri/i.test(u.fam)) return 'Noto Sans Thai';
+    const thai = /[\u0E00-\u0E7F]/.test(u.text || '');
+    // v2.21: Thai in a looped sans (Tahoma, Arial Unicode MS, Thonburi, Browallia, Leelawadee) keeps its loops (Noto
+    // Sans Thai Looped); the loopless ones (Leelawadee UI, Noto Sans Thai, Kanit) take Noto Sans Thai; Prompt and LINE
+    // Seed stay themselves
+    // v2.21 (9 Dec): the paragraph's own font when the site knows it (Tahoma, Arial Unicode MS, Cordia, Leelawadee...
+    // come from this computer, with a look-alike where it isn't there); Arial and Times have no Thai, so not those
+    const own = ownFont(u.fam); if (own && !(thai && /^(Arial|Times New Roman)$/.test(own))) return own;
+    if (thai && /prompt/i.test(u.fam)) return 'Prompt';
+    if (thai && /line ?seed/i.test(u.fam)) return 'LINE Seed Sans TH';
+    if (thai && /leelawadee ?ui|noto ?sans ?thai(?! ?looped)|kanit|mitr/i.test(u.fam)) return 'Noto Sans Thai';
+    if (thai && /tahoma|arial|helvetica|unicode|microsoft ?sans|thonburi|browallia|leelawadee|looped|segoe|verdana|calibri|aptos|sfui|noto ?sans/i.test(u.fam)) return 'Noto Sans Thai Looped';
     return siteFont(u.fam);
   }
   // The page's paragraphs (no OCR on this site: a scanned page has none, and is said so).
