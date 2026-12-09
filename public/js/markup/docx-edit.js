@@ -711,6 +711,10 @@ export async function openDocxEditor(root, bytes, { t = (en) => en, defaults = {
       <span class="oe-note" id="de-note">${EDIT_NOTE}</span>
     </div><div class="oe-scroll de-doc"></div></div>`;
   const $ = (id) => root.querySelector(`#${id}`);
+  // v2.21 (9 Dec): fonts of the file this device doesn't have: a note above the page (a Text box for comments)
+  import('./font-notice.js').then(async ({ missingFonts, fontNotice }) => {
+    const miss = await missingFonts([...fontsUsed]); if (miss.length && root.isConnected) root.querySelector('.de-doc')?.before(fontNotice(miss, 'docx', t));
+  }).catch(() => {});
   fullScreen(root.querySelector('.oe'), 'de', 'oe-full', t); // v2.21: the editor fills the window (Esc leaves)
   $('de-lwidth').value = String(SHAPE.width);
   // The colour and width new lines and arrows take (v2.16.2): the person's last choice. Picking a shape only shows that

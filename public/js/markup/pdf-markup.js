@@ -278,6 +278,10 @@ export async function openPdfEditor(root, { bytes = null, doc: given = null, kin
   let [pdfjs, PDFLib] = isImg ? [null, null] : await loadLibs(); // a picture needs pdf-lib only for its PDF download
   await loadFonts([font0, ...(draft || []).filter((m) => m.type === 'text').map(fontOf)]);
   const doc = given || await pdfjs.getDocument({ data: bytes.slice(0) }).promise;
+  // v2.21 (9 Dec): fonts of the PDF this device doesn't have: a note above the pages (Text box rather than Edit text)
+  if (bytes && editText) import('./font-notice.js').then(async ({ pdfFontNames, missingFonts, fontNotice }) => {
+    const miss = await missingFonts(pdfFontNames(bytes)); if (miss.length && root.isConnected) root.querySelector('.mk-pages')?.before(fontNotice(miss, 'pdf', t));
+  }).catch(() => {});
   const formDoc = ex.forms && !isImg && !!(await doc.getFieldObjects().catch(() => null)); // fields are drawn as inputs, not on the canvas
   const mk = root.querySelector('.mk');
   const pagesEl = root.querySelector('#mk-pages');

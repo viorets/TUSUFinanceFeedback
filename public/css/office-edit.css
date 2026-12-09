@@ -108,3 +108,12 @@
 .de-cap { font-size: 12px; color: #6e6e73; margin-right: 2px; }
 /* Full screen (v2.21, js/view-tools.js fullScreen): the Word editor fills the window, toolbar on top. */
 .oe.oe-full { position: fixed; inset: 0; z-index: 10000; box-sizing: border-box; width: 100vw; height: 100vh; height: 100dvh; padding: 8px 12px 12px; background: var(--surface, #fff); }
+
+/* v2.21 (9 Dec): fonts the file uses that this device doesn't have (js/markup/font-notice.js) */
+.font-notice { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: rgba(217, 119, 6, .12); color: #92400e; font-size: 13px; line-height: 1.4; }
+.font-notice svg { flex: none; }
+.font-notice span { flex: 1; }
+.font-notice-x { flex: none; min-width: 32px; min-height: 32px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 18px; cursor: pointer; }
+.font-notice-x:hover { background: rgba(217, 119, 6, .16); }
+:root[data-mode="dark"] .font-notice { color: #fcd34d; background: rgba(251, 191, 36, .14); }
+@media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .font-notice { color: #fcd34d; background: rgba(251, 191, 36, .14); } }
