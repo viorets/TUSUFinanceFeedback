@@ -631,6 +631,17 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .kpis.mini { margin: 14px 0 0; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 .kpis.mini .kpi { padding: 14px 18px; }
 .kpis.mini .hero { font-size: 24px; margin: 4px 0 6px; }
+.kpis.mini .kpi-alloc .meter { margin: 2px 0 0; }
+.kpis.mini .kpi-alloc .meter.over i { background: #c25b00; } /* CI warning colour (tusu-finance-web-ci) */
+.kpis.mini .kpi-alloc p { margin: 4px 0 0; }
+.kpis.mini .kpi-alloc .warn { color: #a34f00; font-weight: 600; } /* darker than #c25b00 so the text passes 4.5:1 on white */
+.kpis.mini .kpi-alloc .warn .ic { display: inline-block; vertical-align: -2px; }
+:root[data-theme="dark"] .kpis.mini .kpi-alloc .meter.over i { background: var(--orange); }
+:root[data-theme="dark"] .kpis.mini .kpi-alloc .warn { color: var(--orange); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .kpis.mini .kpi-alloc .meter.over i { background: var(--orange); }
+  :root:not([data-theme="light"]) .kpis.mini .kpi-alloc .warn { color: var(--orange); }
+}
 .msel, .pic-pick { position: relative; }
 .msel > summary { list-style: none; cursor: pointer; padding: 9px 16px; border-radius: 980px; background: var(--fill); font-size: 15px; font-weight: 500; white-space: nowrap; }
 .msel > summary::-webkit-details-marker, .pic-pick > summary::-webkit-details-marker { display: none; }

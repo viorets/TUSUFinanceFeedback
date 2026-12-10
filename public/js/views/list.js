@@ -30,6 +30,7 @@ import { slotText, timeLeft } from '../project.js';
 import { timeline, bindTimeline } from '../timeline.js';
 
 let query = '';
+let alloc = null; // allocated budget (กรอบงบประมาณ) from the dashboard read; null = not set or not readable
 let tab = 'all'; // all | pre | pitch | resub
 let sub = 'all'; // Pitching and Re-submission: all | pending | done
 // Filters: cats / camps / rounds = codes picked (none picked = no filter); pics = persons in charge picked: NONE, ME
@@ -179,7 +180,19 @@ export async function render(page, ctx) {
     const t = (name, v, note = '') => `<div class="kpi"><span>${esc(name)}</span><b class="hero num">${v}</b>${note ? `<p class="muted small">${note}</p>` : ''}</div>`;
     const baht = (v) => `฿${num2(v)}`;
     const nProj = sum((s) => s.count);
-    if (tab === 'pre') return t(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), baht(sum((s) => s.proposed)), tr('{n} projects', '{n} โครงการ', { n: nProj }))
+    // Proposed total + a meter against the allocated budget (no %; over the allocation = full bar in the warning colour).
+    // Below the meter: the difference (over in the warning colour, or what is left), then "from Allocated ฿…" on its own line.
+    const allocCard = (name, v) => {
+      if (alloc == null || !(alloc > 0)) return t(name, baht(v));
+      const over = v > alloc;
+      const diff = over
+        ? `<p class="small warn">${icon('alert', 13)} ${tr('{d} over', 'เกิน {d}', { d: `<span class="num">${baht(v - alloc)}</span>` })}</p>`
+        : `<p class="muted small">${tr('{d} left', 'เหลือ {d}', { d: `<span class="num">${baht(alloc - v)}</span>` })}</p>`;
+      return `<div class="kpi kpi-alloc"><span>${esc(name)}</span><b class="hero num">${baht(v)}</b>
+        <div class="meter${over ? ' over' : ''}" role="meter" aria-valuemin="0" aria-valuemax="${alloc}" aria-valuenow="${v}" aria-label="${esc(tr('Proposed against allocated budget', 'งบที่เสนอเทียบกรอบงบประมาณ'))}"><i style="width:${Math.min(100, (v / alloc) * 100)}%"></i></div>
+        ${diff}<p class="muted small">${tr('from Allocated {a}', 'จากกรอบงบประมาณ {a}', { a: `<span class="num">${baht(alloc)}</span>` })}</p></div>`;
+    };
+    if (tab === 'pre') return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), sum((s) => s.proposed))
       + t(tr('Estimated budget', 'งบประมาณที่คาดว่าจะอนุมัติ'), baht(sum((s) => s.est)));
     if (tab === 'pitch') {
       const notYet = sum((s, o) => (closedOf(o.code) ? 0 : s.pp));
@@ -196,7 +209,7 @@ export async function render(page, ctx) {
         + t(tr('Approved', 'อนุมัติ'), ok, tr('{n} not approved', 'ยังไม่อนุมัติ {n}', { n: list.length - ok }))
         + t(tr('Final budget', 'งบประมาณสุดท้าย'), baht(sum((s) => s.fin)));
     }
-    return t(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), baht(sum((s) => s.proposed)))
+    return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), sum((s) => s.proposed))
       + t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(sum((s) => s.approved)))
       + t(tr('Organizations', 'องค์กร'), list.length.toLocaleString('en-US'))
       + t(tr('Projects', 'โครงการ'), nProj.toLocaleString('en-US'));
@@ -328,6 +341,9 @@ export async function render(page, ctx) {
     $('#timeline', page).innerHTML = timeline(boot.dates, prog);
     bindTimeline(page);
   };
+  // Allocated budget for the proposed card's meter: this device's copy first, then the fresh one (no wait, no error shown).
+  alloc = peek('dashboard')?.allocated ?? alloc;
+  cached('dashboard').then((d) => { if (d?.allocated !== alloc) { alloc = d?.allocated ?? null; if (boot) paint(); } }).catch(() => {});
   if (kept) { boot = ctx.boot = kept; paint(); paintTimeline(); }
   try {
     const fresh = await cached('boot');
