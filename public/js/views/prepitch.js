@@ -12,7 +12,7 @@ import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, num2
 import { save as send, upload, forget, call } from '../api.js';
 import { renameHook } from '../rename.js';
 import { carry, carryBtns } from '../carry.js';
-import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked, editBtn, noteSections, progress, star, PRE_MISSING, caution } from '../project.js';
+import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked, editBtn, noteSections, progress, star, PRE_MISSING, FORM_MISSING, caution } from '../project.js';
 import { ORGS } from '../masterdata.js';
 
 let st = null; // { el, d, can, form: { ref: working copy }, box: budget-form feedback working copy }
@@ -109,10 +109,38 @@ function budgetForm(d) {
     <small class="muted">${src ? tr('One per organization, from the submission', 'หนึ่งไฟล์ต่อองค์กร จากการส่งข้อมูล') : tr('No file submitted', 'ยังไม่มีไฟล์ที่ส่งเข้ามา')}</small></span>
     ${dlBtn(src, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ'))}${st.can ? editBtn(src, { org: orgRef(), slot: 'form', kind: 'xlsx', master: src }) : ''}</div>
     <div class="fb bform"><h4>${tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ')}</h4>
-      <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-box="note" maxlength="5000" ${st.can ? '' : 'disabled'}>${esc(st.box.note)}</textarea></div>
+      <div class="field"><label>${tr('Note', 'บันทึก')}${star(d, 'pre.formNote')}</label><textarea data-box="note" maxlength="5000" ${st.can ? '' : 'disabled'}>${esc(st.box.note)}</textarea></div>
       <div class="field"><label>${tr('Feedback file', 'ไฟล์ข้อเสนอแนะ')}</label><div data-slot="box">${boxSlot()}</div></div>
       <div class="actions"><span class="muted small" data-box-saved>${savedLine(d.orgPre)}</span><span data-carry-box>${carryHere(null)}</span>${st.can ? `<button class="btn primary" data-save-box>${tr('Save', 'บันทึก')}</button>` : ''}</div>
+      <div class="actions finish-row" data-box-finish>${boxFinishRow()}</div>
     </div></section>`;
+}
+
+// "Mark as done" on the budget-form box (v2.22), as on a project card; Control can make it required (it then counts
+// for each project).
+function boxFinishRow() {
+  const f = st.d.orgPre?.finished;
+  if (f) {
+    return `<span class="pill green">${icon('check', 13)}${tr('Done', 'เสร็จแล้ว')}</span><span class="muted small grow">${tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(f.at), who: esc(st.ctx.nameOf(f.by)) })}</span>
+      ${st.can ? `<button type="button" class="btn plain" data-box-finish-set="0">${tr('Mark as not done', 'ยกเลิกเสร็จแล้ว')}</button>` : ''}`;
+  }
+  return st.can ? `<button type="button" class="btn" data-box-finish-set="1">${icon('check', 16)}${tr('Mark as done', 'ทำเครื่องหมายว่าเสร็จแล้ว')}${star(st.d, 'pre.formFinished')}</button>` : '';
+}
+async function setBoxFinished(finished, btn) {
+  if (finished && boxDirty()) return errorBox(tr('Save the budget-form feedback first.', 'กรุณาบันทึกข้อเสนอแนะต่อแบบฟอร์มงบประมาณก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก'));
+  if (finished && FORM_MISSING(st.d)) return errorBox(tr('Answer the required questions (*) and save first.', 'กรุณาตอบคำถามที่จำเป็น (*) และบันทึกก่อน'), tr('Not finished yet', 'ยังไม่ครบ'));
+  btn.disabled = true;
+  try {
+    const out = await busy(tr('Saving {name}…', 'กำลังบันทึก {name}…', { name: BOX() }), () => call('setOrgPreFinished', { org: orgRef(), finished }));
+    st.d.orgPre = out.orgPre;
+    st.ctx.persist?.();
+    forget('dashboard'); forget('boot');
+    progress(st.el, st.d, 'prepitch');
+    toast(finished ? tr('Marked as done', 'ทำเครื่องหมายว่าเสร็จแล้ว') : tr('Marked as not done', 'ยกเลิกเสร็จแล้ว'));
+  } catch (err) {
+    await errorBox(err.message);
+  }
+  $('[data-box-finish]', st.el).innerHTML = boxFinishRow();
 }
 
 // The budget-form feedback file: .xlsx, .xls, .docx or PDF.
@@ -131,7 +159,7 @@ async function saveBox() {
       () => send('saveOrgPrePitch', { org: orgRef(), data: st.box, base: prev?.at || '' }, `form:${orgRef()}`));
   } catch (e) {
     if (e.code !== 'QUEUED') throw e;
-    out = { orgPre: { ...st.box, at: prev?.at || '', by: prev?.by || '', pending: true }, queued: true };
+    out = { orgPre: { ...st.box, at: prev?.at || '', by: prev?.by || '', finished: prev?.finished || null, pending: true }, queued: true };
   }
   st.d.orgPre = out.orgPre;
   st.box = pickBox(out.orgPre);
@@ -139,6 +167,9 @@ async function saveBox() {
   if (line) line.innerHTML = savedLine(out.orgPre);
   const bs = $('[data-slot="box"]', st.el); if (bs) bs.innerHTML = boxSlot();
   const cb = $('[data-carry-box]', st.el); if (cb) cb.innerHTML = carryHere(null);
+  const bf = $('[data-box-finish]', st.el); if (bf) bf.innerHTML = boxFinishRow();
+  progress(st.el, st.d, 'prepitch');
+  forget('boot'); forget('dashboard');
   marks();
   st.ctx.persist?.();
   return out;
@@ -339,7 +370,7 @@ async function onClick(e) {
   const cy = e.target.closest('[data-carry-kind]');
   if (cy) {
     const r = cy.closest('.pcard')?.dataset.ref || null;
-    if (cy.dataset.carryKind === 'notes' && dirty(r)) { await errorBox(tr('Save this project first.', 'กรุณาบันทึกโครงการนี้ก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก')); return; }
+    if (cy.dataset.carryKind === 'notes' && (r ? dirty(r) : boxDirty())) { await errorBox(r ? tr('Save this project first.', 'กรุณาบันทึกโครงการนี้ก่อน') : tr('Save the budget-form feedback first.', 'กรุณาบันทึกข้อเสนอแนะต่อแบบฟอร์มงบประมาณก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก')); return; }
     cy.disabled = true; try { await carryFrom(cy.dataset.carryKind, r); } catch (err) { await errorBox(err.message); } cy.disabled = false; return;
   }
   if (e.target.closest('[data-box-clear]')) { st.box.file = null; $('[data-slot="box"]', st.el).innerHTML = boxSlot(); return; }
@@ -355,6 +386,8 @@ async function onClick(e) {
     bb.disabled = false;
     return;
   }
+  const bfin = e.target.closest('[data-box-finish-set]');
+  if (bfin) { await setBoxFinished(bfin.dataset.boxFinishSet === '1', bfin); return; }
   const fin = e.target.closest('[data-finish-set]');
   if (fin) { await setFinished(refOf(e), fin.dataset.finishSet === '1', fin); return; }
   const rmDoc = e.target.closest('[data-rm-doc]');

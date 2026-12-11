@@ -106,7 +106,7 @@ export function printSheet(ref, d, show = { prepitch: true, pitching: true, resu
     if (off('pitching')) return pending;
     const more = ps.filter((p) => { const x = d.pitch[p.ref] || {}; return String(x.summary || '').trim() || String(x.disc || '').trim() || (x.noted || []).length; });
     // Correct Excel file: one per organization (v2.9).
-    return `<p class="p-case">${tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข')}: ${files([d.orgPitch?.file])}</p>${table(
+    return `<p class="p-case">${tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข')}: ${files([d.orgPitch?.file])}</p>${String(d.orgPitch?.note || '').trim() ? `<div class="p-card"><h3>${tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข')}</h3>${kv([[tr('Note', 'บันทึก'), text(d.orgPitch.note)]])}</div>` : ''}${table(
       ['#', tr('Project', 'โครงการ'), tr('Pitching time', 'เวลานำเสนอ'), tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย')],
       ps.map((p) => [projNo(p.ref), proj(p), esc(slotText(d.slots?.[p.ref])), money(d.pitch[p.ref]?.finalBudget)]),
       [3],

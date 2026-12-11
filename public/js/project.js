@@ -178,12 +178,16 @@ export const QUESTIONS = [
   // v2.22: Pre-pitch is tracked: its note (1. or 2. filled) and "Mark as done"
   { id: 'pre.note', tab: 'prepitch', req: true, label: () => tr('Note (1. or 2.)', 'บันทึก (ข้อ 1. หรือ 2.)') },
   { id: 'pre.finished', tab: 'prepitch', req: false, label: () => tr('Project marked done', 'ทำเครื่องหมายโครงการว่าเสร็จแล้ว') },
+  // v2.22: the Excel boxes (one per organization, count for each of its projects)
+  { id: 'pre.formNote', tab: 'prepitch', req: false, label: () => tr('Budget form note', 'บันทึกแบบฟอร์มงบประมาณ') },
+  { id: 'pre.formFinished', tab: 'prepitch', req: false, label: () => tr('Budget form marked done', 'ทำเครื่องหมายแบบฟอร์มงบประมาณว่าเสร็จแล้ว') },
   { id: 'pitch.summary', tab: 'pitching', req: false, label: () => tr('Summary (1. or 2.)', 'สรุป (ข้อ 1. หรือ 2.)') },
   { id: 'pitch.finalBudget', tab: 'pitching', req: true, label: () => tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย') },
   { id: 'pitch.noted', tab: 'pitching', req: false, label: () => tr('Noted documents', 'เอกสารบันทึก') },
   // v2.21: "Mark as finished" on the card, and on the organization's Correct Excel box (counts for each of its projects)
   { id: 'pitch.finished', tab: 'pitching', req: false, label: () => tr('Project marked finished', 'ทำเครื่องหมายโครงการว่าเสร็จสิ้น') },
   { id: 'pitch.excelFinished', tab: 'pitching', req: false, label: () => tr('Correct Excel file marked finished', 'ทำเครื่องหมายไฟล์ Excel ฉบับแก้ไขว่าเสร็จสิ้น') },
+  { id: 'pitch.excelNote', tab: 'pitching', req: false, label: () => tr('Correct Excel note', 'บันทึกไฟล์ Excel ฉบับแก้ไข') },
   { id: 'resub.decision', tab: 'resubmit', req: true, label: () => tr('Decision', 'ผลการพิจารณา') },
 ];
 export const isReq = (d, id) => (d?.required && id in d.required ? !!d.required[id] : !!QUESTIONS.find((q) => q.id === id)?.req);
@@ -256,10 +260,14 @@ export const MISSING = (d, p) => {
 };
 // Required answers of a Pre-pitch card still empty (what "Mark as done" waits for).
 export const PRE_MISSING = (d, p) => isReq(d, 'pre.note') && !noted(d.pre?.[p.ref]);
+// The Excel boxes' required note (v2.22): what their "Mark as done / finished" waits for.
+export const FORM_MISSING = (d) => isReq(d, 'pre.formNote') && !noted(d.orgPre);
+export const XL_MISSING = (d) => isReq(d, 'pitch.excelNote') && !noted(d.orgPitch);
 export const UNFINISHED = {
-  prepitch: (d, p) => PRE_MISSING(d, p) || (isReq(d, 'pre.finished') && !d.pre?.[p.ref]?.finished),
+  prepitch: (d, p) => PRE_MISSING(d, p) || (isReq(d, 'pre.finished') && !d.pre?.[p.ref]?.finished)
+    || FORM_MISSING(d) || (isReq(d, 'pre.formFinished') && !d.orgPre?.finished),
   pitching: (d, p) => MISSING(d, p) || (isReq(d, 'pitch.finished') && !d.pitch[p.ref]?.finished)
-    || (isReq(d, 'pitch.excelFinished') && !d.orgPitch?.finished),
+    || (isReq(d, 'pitch.excelFinished') && !d.orgPitch?.finished) || XL_MISSING(d),
   resubmit: (d, p) => isReq(d, 'resub.decision') && !d.resub?.[p.ref]?.decision,
 };
 const DONE = {
@@ -324,12 +332,12 @@ export const pitchRows = (x = {}, nameOf = (e) => e) => [
   ...(x.finished ? [kvRow(tr('Finished', 'เสร็จสิ้น'), esc(tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(x.finished.at), who: nameOf(x.finished.by) })))] : []),
 ].join('');
 // The organization's Correct Excel file (d.orgPitch).
-export const orgPitchRows = (x = {}) => kvRow(tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข'), fileChip(x.file) || '—');
+export const orgPitchRows = (x = {}) => kvRow(tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข'), `${x.note ? `${multi(x.note)} ` : ''}${fileChip(x.file) || '—'}`);
 // Whether anything was saved: the panel shows a part only when it has data.
 export const hasPre = (x) => !!x && ['approvedBudget', 'docxOk', 'pdfOk', 'note', 'disc', 'docs', 'docxFile', 'pdfFile'].some((k) => has(x[k]?.id ?? x[k])) || !!x.finished;
 export const hasOrgPre = (x) => !!x && (has(x.note) || !!x.file?.id);
 export const hasPitch = (x) => !!x && (has(x.summary) || has(x.disc) || has(x.finalBudget) || has(x.noted) || !!x.finished);
-export const hasOrgPitch = (x) => !!x?.file?.id;
+export const hasOrgPitch = (x) => !!x?.file?.id || has(x?.note);
 
 /* ---------- two-section notes (v2.22) ---------- */
 // Pre-pitch Note, Pitching Summary and Re-submission feedback: 1. Regulations Related (stored where the single note was,

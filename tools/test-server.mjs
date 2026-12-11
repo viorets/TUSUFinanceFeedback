@@ -128,6 +128,45 @@ test('Export note columns: merged with n blank lines (empty side skipped) or two
   assert.equal(g.mergeOf_(-3), 0);
 });
 
+test('Excel cards: note required and marked done count for each project, when Control asks', () => {
+  const g = load({ 'pre.formNote': true, 'pre.formFinished': true, 'pitch.excelNote': true, 'pitch.finalBudget': false });
+  const pre = { 'Feedback Note': 'x' };
+  assert.equal(g.preDone_(pre, { 'Feedback Note': 'n' }), false);
+  assert.equal(g.preDone_(pre, { 'Feedback Note': 'n', 'Finished At': 'T' }), true);
+  assert.equal(g.preDone_(pre, { 'Feedback Note': ' ', 'Finished At': 'T' }), false);
+  assert.equal(g.pitchDone_({}, { 'Note': '' }), false);
+  assert.equal(g.pitchDone_({}, { 'Note': 'n' }), true);
+  const off = load();
+  assert.equal(off.preDone_(pre, undefined), true);
+  assert.equal(off.pitchDone_({ 'Final Approved Budget': 1 }, undefined), true);
+});
+
+test('Excel cards: Mark as done needs the required note; saves keep the note and the mark', () => {
+  const { g, saved } = withSheet({ OrgPrePitch: { 'Feedback Note': '', 'Finished At': '' }, OrgPitching: { 'Correct Excel File': 'f', 'Note': 'keep me' } });
+  g.org__ = (o) => ({ org: o }); g.files_ = (x) => (x ? [{ id: '1', name: 'a.xlsx' }] : []); g.one_ = (f) => (f ? [f] : []);
+  g.required_ = () => Object.assign({}, vm.runInContext('QUESTIONS', g), { 'pre.formNote': true, 'pitch.excelNote': true });
+  assert.throws(() => g.setOrgPreFinished_({ org: 'RS-ACA-01', finished: true }, user), /required/);
+  g.saveOrgPrePitch_({ org: 'RS-ACA-01', data: { note: 'n', file: null } }, user);
+  g.setOrgFinished_({ org: 'RS-ACA-01', finished: true }, user);
+  assert.equal(saved.OrgPitching['Note'], 'keep me');
+  g.saveOrgPitching_({ org: 'RS-ACA-01', data: { excel: null } }, user); // the editor's save sends no note
+  assert.equal(saved.OrgPitching['Note'], 'keep me');
+});
+
+test('Carry notes: the budget-form note into the Correct Excel note', () => {
+  const run = (mode, note, was) => {
+    const { g, saved } = withSheet({ OrgPitching: { 'Correct Excel File': '', 'Note': was } });
+    g.org__ = (o) => ({ org: o }); g.files_ = () => []; g.one_ = () => [];
+    g.orgPreRow_ = () => ({ 'Feedback Note': note });
+    g.carryNotesToPitching_({ org: 'RS-ACA-01', mode }, user);
+    return saved.OrgPitching?.['Note'];
+  };
+  assert.equal(run('append', 'new', 'old'), 'old\n\nnew');
+  assert.equal(run('replace', 'new', 'old'), 'new');
+  assert.equal(run('append', 'new', ''), 'new');
+  assert.throws(() => run('append', ' ', 'old'), /No saved Pre-pitch note/);
+});
+
 test('One editor at a time: a second person waits, an unanswered request times out, a lapsed hold is free', () => {
   const g = load();
   const A = { email: 'a@x' }; const B = { email: 'b@x' };

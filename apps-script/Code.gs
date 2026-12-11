@@ -104,9 +104,10 @@ const TABS = {
     'Updated At', 'Updated By', 'Correct Excel File', 'Noted Documents JSON', 'Correct Excel File JSON',
     'Finished At', 'Finished By', 'Discretion Adjustment'], // Finished (v2.16): "Mark as finished" on the card (setFinished_)
   Pitching_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
-  OrgPrePitch: ['Org Ref', 'Feedback Note', 'Budget Form Feedback File', 'Updated At', 'Updated By', 'Budget Form Feedback File JSON'],
+  OrgPrePitch: ['Org Ref', 'Feedback Note', 'Budget Form Feedback File', 'Updated At', 'Updated By', 'Budget Form Feedback File JSON',
+    'Finished At', 'Finished By'], // v2.22: "Mark as done" on the budget-form box (setOrgPreFinished_)
   OrgPitching: ['Org Ref', 'Correct Excel File', 'Updated At', 'Updated By', 'Correct Excel File JSON',
-    'Finished At', 'Finished By'], // Finished (v2.21): "Mark as finished" on the Correct Excel box (setOrgFinished_)
+    'Finished At', 'Finished By', 'Note'], // Finished (v2.21): "Mark as finished" on the box (setOrgFinished_); Note (v2.22)
   Export_Log: ['Logged At', 'By', 'Parts', 'Format'],
   Resubmission: ['Project Ref', 'Org Ref', 'Project Name', 'Decision', 'Updated At', 'Updated By', 'Feedback', 'Discretion Adjustment'], // Feedback (v2.10): Not Approved needs it or section 2 (v2.22)
   Resubmission_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
@@ -123,6 +124,8 @@ const QUESTIONS = {
   'pitch.summary': false, 'pitch.finalBudget': true, 'pitch.noted': false, 'resub.decision': true,
   // v2.21: the project marked finished; the organization's Correct Excel file marked finished (counts for each project)
   'pitch.finished': false, 'pitch.excelFinished': false,
+  // v2.22: the Excel boxes (one per organization, counts for each project): their note, and the budget-form box marked done
+  'pre.formNote': false, 'pre.formFinished': false, 'pitch.excelNote': false,
 };
 // Cells that hold files: written as file names linked to Drive, read back from those links (filesIn_).
 const FILE_COLS = ['Docx Feedback File', 'PDF Feedback File', 'Noted Documents', 'Correct Excel File', 'Budget Form Feedback File', 'Documents'];
@@ -144,7 +147,7 @@ const ACTIONS = {
   saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, renameFile: renameFile_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
   presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
-  carryNotesToPitching: carryNotesToPitching_, setPreFinished: setPreFinished_,
+  carryNotesToPitching: carryNotesToPitching_, setPreFinished: setPreFinished_, setOrgPreFinished: setOrgPreFinished_,
 };
 
 function doPost(e) {
@@ -189,6 +192,7 @@ function boot_(req, user) {
     // slots = the pitching slots of its projects.
     // v2.13: rounds = the Re-Submission round codes it submitted in, rs = how many.
     const pre = byKey_(feedbackRows_('PrePitch'), 'Project Ref');
+    const formRows = byKey_(tabRows_('OrgPrePitch'), 'Org Ref'); // v2.22: the budget-form box (preDone_)
     const org = function (ref) {
       return orgs[ref] || (orgs[ref] = { count: 0, pending: 0, at: '', people: [], proposed: 0, approved: null, est: 0, pp: 0, rp: 0, ok: 0, fin: null,
         ver: null, vers: [], rs: 0, rounds: [], slots: [], pr: 0 });
@@ -214,7 +218,7 @@ function boot_(req, user) {
       const x = org(p['Org Ref']); const ref = p['Project Ref'];
       const pendP = ph.pitching && !pitchDone_(pitch[ref], xlRows[p['Org Ref']]);
       const pendR = ph.resubmit && !resubDone_(resub[ref]);
-      const pendPre = ph.prepitch && !preDone_(pre[ref]); // v2.22: pr = projects unfinished on Pre-pitch
+      const pendPre = ph.prepitch && !preDone_(pre[ref], formRows[p['Org Ref']]); // v2.22: pr = projects unfinished on Pre-pitch
       if (pendP || pendR || pendPre) x.pending++;
       if (pendPre) x.pr++;
       if (pendP) x.pp++;
@@ -441,7 +445,7 @@ function saveOrgPrePitch_(req, user) {
   const now = new Date();
   const row = {
     'Org Ref': o.org, 'Feedback Note': text_(d.note, 5000), 'Budget Form Feedback File': one_(file_(d.file, o.org)),
-    'Updated At': now, 'Updated By': user.email,
+    'Updated At': now, 'Updated By': user.email, 'Finished At': old['Finished At'] || '', 'Finished By': old['Finished By'] || '',
   };
   const log = Object.keys(FORM_FIELDS).filter(function (k) { return logText_(old[k]) !== logText_(row[k]); })
     .map(function (k) { return [now, user.email, '', o.org, FORM_FIELDS[k], cell_(logText_(old[k])), cell_(logText_(row[k]))]; });
@@ -583,6 +587,21 @@ function carryToPitching_(req, user) {
 function carryNotesToPitching_(req, user) {
   need_(user, 'Staff');
   if (req.mode !== 'append' && req.mode !== 'replace') throw new Error('Bad mode');
+  const join = function (old, add) {
+    if (!String(add).trim()) return old;
+    return text_(req.mode === 'append' && String(old).trim() ? old + '\n\n' + add : add, 20000);
+  };
+  // v2.22: no ref = the budget-form box's note into the Correct Excel box's note (one section, no split).
+  if (!req.ref) {
+    const o = org__(req.org);
+    open_(o.org);
+    phaseOn_('pitching');
+    const note = orgPreOut_(orgPreRow_(o.org)).note;
+    if (!noted_(note)) throw new Error('No saved Pre-pitch note to carry on');
+    const xsh = tab_('OrgPitching'); const xat = rowOf_(xsh, o.org);
+    const xold = (xat && rowAt_(xsh, xat)) || {};
+    return saveOrgPitching_({ org: o.org, data: { excel: files_(xold['Correct Excel File'])[0] || null, note: join(String(xold['Note'] || ''), note) } }, user);
+  }
   const p = project_(req.ref);
   if (p.org !== String(req.org || '')) throw new Error('Bad project');
   open_(p.org);
@@ -592,10 +611,6 @@ function carryNotesToPitching_(req, user) {
   if (!noted_(pre.note, pre.disc)) throw new Error('No saved Pre-pitch note to carry on');
   const sh = tab_('Pitching'); const at = rowOf_(sh, p.ref);
   const was = pitchOut_((at && rowAt_(sh, at)) || {});
-  const join = function (old, add) {
-    if (!String(add).trim()) return old;
-    return text_(req.mode === 'append' && String(old).trim() ? old + '\n\n' + add : add, 20000);
-  };
   return savePitching_({ ref: p.ref, data: { summary: join(was.summary, pre.note), disc: join(was.disc, pre.disc),
     finalBudget: was.finalBudget, noted: was.noted } }, user);
 }
@@ -668,15 +683,19 @@ function saveOrgPitching_(req, user) {
   const at = rowOf_(sh, o.org);
   const old = (at && rowAt_(sh, at)) || {};
   const now = new Date();
+  // v2.22: no note sent (the editor's save, an older page) keeps the saved one; a new file keeps the mark.
   const row = { 'Org Ref': o.org, 'Correct Excel File': one_(excel), 'Updated At': now, 'Updated By': user.email,
-    'Finished At': old['Finished At'] || '', 'Finished By': old['Finished By'] || '' }; // a new file keeps the mark (as a project's answers do)
-  if (logText_(old['Correct Excel File']) === logText_(row['Correct Excel File'])) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
+    'Finished At': old['Finished At'] || '', 'Finished By': old['Finished By'] || '', 'Note': keep_(d.note, old['Note'], 20000) };
+  const log = [['Correct Excel File', 'Correct Excel file'], ['Note', 'Correct Excel note']].filter(function (k) { return logText_(old[k[0]]) !== logText_(row[k[0]]); })
+    .map(function (k) { return [now, user.email, '', o.org, k[1], cell_(logText_(old[k[0]])), cell_(logText_(row[k[0]]))]; });
+  if (!log.length) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
   fresh_(at && old, req.base);
   stillOpen_(o.org);
   saveRow_(sh, TABS.OrgPitching, row, at);
-  tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel file', cell_(logText_(old['Correct Excel File'])), cell_(logText_(row['Correct Excel File']))]);
+  const lg = tab_('Pitching_Log');
+  log.forEach(function (r) { lg.appendRow(r); });
   bump_('OrgPitching', 'Pitching_Log');
-  return { orgPitch: orgPitchOut_(row), changed: 1 };
+  return { orgPitch: orgPitchOut_(row), changed: log.length };
 }
 
 // "Mark as finished" on the Correct Excel box (v2.21), like setFinished_ for a project: needs a saved file; logged in
@@ -691,16 +710,40 @@ function setOrgFinished_(req, user) {
   const old = (at && rowAt_(sh, at)) || {};
   const is = req.finished === true ? 'Yes' : '';
   if (is && !files_(old['Correct Excel File']).length) throw new Error('Save a Correct Excel file first');
+  if (is && isReq_('pitch.excelNote') && !noted_(old['Note'])) throw new Error('Save the required answers first'); // v2.22
   const was = old['Finished At'] ? 'Yes' : '';
   if (was === is) return { orgPitch: orgPitchOut_(at ? old : null), changed: 0 };
   const now = new Date();
   const row = { 'Org Ref': o.org, 'Correct Excel File': files_(old['Correct Excel File']), 'Updated At': old['Updated At'] || '', 'Updated By': old['Updated By'] || '',
-    'Finished At': is ? now : '', 'Finished By': is ? user.email : '' };
+    'Finished At': is ? now : '', 'Finished By': is ? user.email : '', 'Note': old['Note'] || '' };
   stillOpen_(o.org);
   saveRow_(sh, TABS.OrgPitching, row, at);
   tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel finished', was, is]);
   bump_('OrgPitching', 'Pitching_Log');
   return { orgPitch: orgPitchOut_(row), changed: 1 };
+}
+
+// "Mark as done" on the budget-form box (v2.22), as setOrgFinished_ on Pitching; logged in PrePitch_Log.
+function setOrgPreFinished_(req, user) {
+  need_(user, 'Staff');
+  const o = org__(req.org);
+  open_(o.org);
+  phaseOn_('prepitch');
+  const sh = tab_('OrgPrePitch');
+  const at = rowOf_(sh, o.org);
+  const old = (at && rowAt_(sh, at)) || {};
+  const is = req.finished === true ? 'Yes' : '';
+  if (is && isReq_('pre.formNote') && !noted_(old['Feedback Note'])) throw new Error('Save the required answers first');
+  const was = old['Finished At'] ? 'Yes' : '';
+  if (was === is) return { orgPre: orgPreOut_(old), changed: 0 };
+  const now = new Date();
+  const row = Object.assign({}, old, { 'Org Ref': o.org, 'Budget Form Feedback File': files_(old['Budget Form Feedback File']),
+    'Finished At': is ? now : '', 'Finished By': is ? user.email : '' });
+  stillOpen_(o.org);
+  saveRow_(sh, TABS.OrgPrePitch, row, at);
+  tab_('PrePitch_Log').appendRow([now, user.email, '', o.org, 'Budget form finished', was, is]);
+  bump_('OrgPrePitch', 'PrePitch_Log');
+  return { orgPre: orgPreOut_(row), changed: 1 };
 }
 
 // Re-submission decision for one project: 'Approved', 'Not Approved' or '' (cleared).
@@ -1520,14 +1563,18 @@ function pitchMissing_(r) {
     || (isReq_('pitch.finalBudget') && num_(r['Final Approved Budget']) == null)
     || (isReq_('pitch.noted') && !notedPair_(r['Noted Documents']).length); // v2.15: either file counts
 }
-function preDone_(r) {
-  r = r || {};
+// box = the organization's budget-form row (v2.22): its note / mark count for each project when Control asks.
+function preDone_(r, box) {
+  r = r || {}; box = box || {};
+  if (isReq_('pre.formNote') && !noted_(box['Feedback Note'])) return false;
+  if (isReq_('pre.formFinished') && !box['Finished At']) return false;
   return !preMissing_(r) && !(isReq_('pre.finished') && !r['Finished At']);
 }
 function pitchDone_(r, xl) {
   r = r || {};
   if (isReq_('pitch.finished') && !r['Finished At']) return false; // v2.21
   if (isReq_('pitch.excelFinished') && !(xl && xl['Finished At'])) return false; // v2.21: the organization's Correct Excel box
+  if (isReq_('pitch.excelNote') && !noted_(xl && xl['Note'])) return false; // v2.22
   return !pitchMissing_(r);
 }
 // v2.22: a two-section note counts as written when either section has text.
@@ -1664,7 +1711,7 @@ function orgPitchRow_(ref) {
 }
 function orgPitchOut_(r) {
   if (!r) return null;
-  return { file: files_(r['Correct Excel File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '',
+  return { file: files_(r['Correct Excel File'])[0] || null, note: String(r['Note'] || ''), at: iso_(r['Updated At']), by: r['Updated By'] || '',
     finished: r['Finished At'] ? { at: iso_(r['Finished At']), by: r['Finished By'] || '' } : null };
 }
 
@@ -1674,7 +1721,8 @@ function orgPreRow_(ref) {
 }
 function orgPreOut_(r) {
   r = r || {};
-  return { note: String(r['Feedback Note'] || ''), file: files_(r['Budget Form Feedback File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '' };
+  return { note: String(r['Feedback Note'] || ''), file: files_(r['Budget Form Feedback File'])[0] || null, at: iso_(r['Updated At']), by: r['Updated By'] || '',
+    finished: r['Finished At'] ? { at: iso_(r['Finished At']), by: r['Finished By'] || '' } : null };
 }
 
 // My projects (v2.7): the org data of every organization I'm in charge of that has a submission.
