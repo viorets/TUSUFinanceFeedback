@@ -19,8 +19,8 @@ CLAUSE = re.compile(r'^(\*\*)?ข้อ(?:\*\*)?\s*(?:\*\*)?(\d+)(?:\*\*)?(?=\s|
 
 
 # 04's red notes (typed red text above an item in the PDF): the lower rate for that item. Checked by eye against
-# pp. 9-25. Per clause, in print order: (item label, printed rate, red rate). Each red rate goes right after the
-# printed amount as {red: ...}, which build-regs.py shows in red.
+# pp. 9-25. Per clause, in print order: (item label, printed rate, red rate). The red rate replaces the printed
+# amount as {red: <red> บาท|<printed> บาท}; build-regs.py shows it in red, with the printed rate on hover.
 RED_RATES = {
     '๒๘': [('(๑.๑) ค่าอาหารว่าง', '120', '90'), ('(๑.๒) ค่าอาหารเช้า', '200', '120'), ('(๑.๓) ค่าอาหารกลางวัน', '650', '650'), ('(๑.๔) ค่าอาหารเย็น', '800', '650')],
     '๒๙': [('(๑.๑) ค่าอาหารว่าง', '100', '60'), ('(๑.๒) ค่าอาหารเช้า', '120', '100'), ('(๑.๓) ค่าอาหารกลางวัน', '500', '250'), ('(๑.๔) ค่าอาหารเย็น', '650', '350')],
@@ -38,7 +38,8 @@ RED_RATES = {
     '๘๕': [('(๑) ค่าเช่าเครื่องแบบ', '1,000', '800'), ('(๖) ค่าใช้จ่ายในการจัดซื้อของขวัญ', '3,000', '2,000'), ('(๗) ค่าใช้จ่ายสำหรับสนับสนุน', '50,000', '30,000'),
            ('(๘) ค่าใช้จ่ายในการจัดซื้อเครื่องไทยธรรม', '4,000', '1,200'), ('(๙) ค่าใช้จ่ายสำหรับการถวายปัจจัย', '2,000', '500')],
 }
-RED_NOTE = '> ตัวเลข{red: สีแดง} คืออัตราที่แก้ไขด้วยตัวอักษรสีแดงใน PDF (อัตราตามมาตรการประหยัดของกองคลัง) แสดงต่อจากอัตราที่พิมพ์ไว้\n'
+RED_NOTE = ('> ตัวเลข{red: สีแดง} คืออัตราที่แก้ไขตามตัวอักษรสีแดงใน PDF (มาตรการประหยัดของกองคลัง) แทนอัตราที่พิมพ์ไว้ '
+            'โปรดตรวจสอบกับประกาศฉบับจริงหรือกองคลังก่อนนำไปใช้ ชี้หรือแตะที่ตัวเลขเพื่อดูอัตราที่พิมพ์ไว้\n')
 
 
 def red_rates(md):
@@ -54,8 +55,9 @@ def red_rates(md):
             m = re.compile(amount + r'\s*บาท').search(md, at)
             if not m or m.start() - at > 400:
                 raise ValueError(f'04 ข้อ {clause} {label}: printed rate {old} not found')
-            md = md[:m.end()] + f' {{red: ไม่เกิน {new} บาท}}' + md[m.end():]
-            at = m.end()
+            red = f'{{red: {new} บาท|{m[0]}}}'
+            md = md[:m.start()] + red + md[m.end():]
+            at = m.start() + len(red)
     title = re.search(r'^# .+\n', md, re.M)
     return md[:title.end()] + '\n' + RED_NOTE + md[title.end():]
 
