@@ -358,7 +358,7 @@ export function noteSections([k1, k2], [v1, v2], max, dis = '') {
   const hints = [tr('The regulation the budget does not follow. Example:', 'ระเบียบที่งบประมาณขององค์กรไม่เป็นไปตาม ตัวอย่าง:'),
     tr('Your own judgement. Example:', 'ความเห็นตามดุลยพินิจของผู้พิจารณา ตัวอย่าง:')];
   return [[k1, v1, SEC1()], [k2, v2, SEC2()]].map(([k, v, label], i) => `<div class="note-sec"><b class="note-k">${esc(label)}</b>
-    <small class="muted note-ex">${esc(hints[i])} <q>${esc(EXAMPLES[i])}</q><button type="button" class="btn plain note-copy" data-copy="${i}">${tr('Copy', 'คัดลอก')}</button></small>
+    <small class="muted note-ex${i ? '' : ' own'}">${esc(hints[i])} <q>${esc(EXAMPLES[i])}</q><button type="button" class="btn plain note-copy" data-copy="${i}">${tr('Copy', 'คัดลอก')}</button></small>
     <textarea data-k="${k}" maxlength="${max}" aria-label="${esc(label)}" ${dis}>${esc(v || '')}</textarea></div>`).join('');
 }
 document.addEventListener('click', async (e) => {
