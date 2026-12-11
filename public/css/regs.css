@@ -103,6 +103,6 @@ mark.rg-hit.rg-cur { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .rg-pic-x { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; cursor: pointer; }
 /* 04's red notes: the PDF's red rate after the printed one (tools/normalize-regs.py RED_RATES). */
 .rg-red { color: var(--red); font-weight: 600; white-space: nowrap; }
-/* v2.22: the red rate replaces the printed one; hover shows the title, a tap or focus shows the printed rate. */
+/* v2.22: the red rate replaces the printed one; hover (title) or a tap (focus) says to check it before use. */
 .rg-red[data-printed] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; border-radius: 4px; }
-.rg-red[data-printed]:focus::after { content: " (พิมพ์ไว้ " attr(data-printed) " · โปรดตรวจสอบก่อนใช้)"; font-weight: 400; color: var(--text2, inherit); white-space: normal; }
+.rg-red[data-printed]:focus::after { content: " (โปรดตรวจสอบก่อนใช้)"; font-weight: 400; color: var(--text2, inherit); white-space: normal; }

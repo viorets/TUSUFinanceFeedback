@@ -36,7 +36,7 @@ def inline(s, doc):
     s = html.escape(re.sub(r'<!--.*?-->', '', s), quote=False)
     s = re.sub(r'`([^`]+)`', r'<code>\1</code>', s)
     # 04's red notes (normalize-regs.py RED_RATES): the PDF's red rate in place of the printed one, to check before use.
-    s = re.sub(r'\{red: ([^|}]+)\|([^}]+)\}', r'<span class="rg-red" tabindex="0" data-printed="\2" title="แก้ไขตามตัวอักษรสีแดงใน PDF · อัตราที่พิมพ์ไว้ \2 · โปรดตรวจสอบก่อนใช้">\1</span>', s)
+    s = re.sub(r'\{red: ([^|}]+)\|([^}]+)\}', r'<span class="rg-red" tabindex="0" data-printed="\2" title="โปรดตรวจสอบก่อนใช้">\1</span>', s)
     s = re.sub(r'\{red: ([^}]+)\}', r'<span class="rg-red">\1</span>', s)
     s = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', s)
     s = re.sub(r'(?<![*\w])\*([^*\s][^*]*?)\*(?!\*)', r'<i>\1</i>', s)
