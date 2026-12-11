@@ -79,7 +79,6 @@ async function load() {
   $('[data-pane="sum"]').innerHTML = `<h1 class="rg-title">${esc(data.summary.title)}</h1>${data.summary.html}`;
   $('[data-pane="reg"]').innerHTML = data.regs.map((r) => `<article class="rg-doc${r.kind === 'guide' ? ' rg-guide' : ''}" id="rg-doc-${r.id}" style="--rg-font:'${r.font}'">
       <h1 class="rg-doctitle">${esc(r.title)}</h1>${r.kind === 'guide' ? '<p class="rg-tag">แนวปฏิบัติ ไม่ใช่ระเบียบ</p>' : ''}${r.html}</article>`).join('');
-  linkClauses();
   nav();
   if ($('[data-q]').value) search($('[data-q]').value);
 }
@@ -119,30 +118,8 @@ function onClick(e) {
   if (r) { // a link to a regulation (or a ข้อ in it): Regulation mode at that place
     e.preventDefault();
     if (mode !== 'reg') setMode('reg');
-    go(r.dataset.id || (r.dataset.at ? `r${r.dataset.reg}-${r.dataset.at}` : `rg-doc-${r.dataset.reg}`), { flash: true });
+    go(r.dataset.at ? `r${r.dataset.reg}-${r.dataset.at}` : `rg-doc-${r.dataset.reg}`, { flash: true });
   }
-}
-
-// Summary cells name a ข้อ of the regulation their column is about ("05 ...", "04 ..."): each becomes a link to the
-// most specific heading of that regulation whose ข้อ range holds it.
-function linkClauses() {
-  const ranges = {};
-  data.regs.forEach((r) => {
-    ranges[r.id] = [...document.querySelectorAll(`#rg-doc-${r.id} h2[id], #rg-doc-${r.id} h3[id]`)].flatMap((h) => {
-      const m = h.textContent.match(/ข้อ\s?(\d+)(?:\s?[–-]\s?(\d+))?/); if (!m) return [];
-      return [{ id: h.id, a: +m[1], b: +(m[2] || m[1]) }];
-    });
-  });
-  const find = (doc, n) => (ranges[doc] || []).filter((x) => x.a <= n && n <= x.b).sort((x, y) => (x.b - x.a) - (y.b - y.a))[0];
-  $('[data-pane="sum"]').querySelectorAll('table').forEach((t) => {
-    const docs = [...t.querySelectorAll('thead th')].map((th) => th.textContent.match(/^(0\d)\b/)?.[1] || '');
-    t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, k) => {
-      const doc = docs[k]; if (!doc) return;
-      td.innerHTML = td.innerHTML.replace(/\(ข้อ\s?(\d+)([^)]*)\)/g, (all, n) => {
-        const h = find(doc, +n); return h ? `(<a href="#" data-reg="${doc}" data-id="${h.id}" title="เปิดในโหมดระเบียบ">ข้อ ${n}</a>${all.slice(all.indexOf(n) + n.length, -1)})` : all;
-      });
-    }));
-  });
 }
 
 // ---------- a sample picture, full size on a dark screen in this page (v2.17): a tap on the dark part or Esc closes it ----------
