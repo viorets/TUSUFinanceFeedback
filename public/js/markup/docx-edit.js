@@ -9,6 +9,7 @@
 // The text is shown in pages with each page's header and footer (typing there keeps the file's format), and page
 // numbers can be added (Word fields). New text: Markup (the feedback colour, TYPED) or Edit (the format of the text
 // before it). Pages, headers and footers and page numbers come from TUSU Finance Team Tools' Word editor.
+import { SRI } from './libs.js';
 import { fullScreen, iconBtn, ICON } from './view-tools.js';
 const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -75,7 +76,7 @@ const LINES = /^(line|straightConnector1|bentConnector\d|curvedConnector\d)$/;
 const RPR_ORDER = ['rStyle', 'rFonts', 'b', 'bCs', 'i', 'iCs', 'caps', 'smallCaps', 'strike', 'dstrike', 'outline', 'shadow', 'emboss', 'imprint', 'noProof', 'snapToGrid', 'vanish', 'webHidden', 'color', 'spacing', 'w', 'kern', 'position', 'sz', 'szCs', 'highlight', 'u', 'effect', 'bdr', 'shd', 'fitText', 'vertAlign', 'rtl', 'cs', 'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath', 'rPrChange'];
 
 const loadJSZip = () => window.JSZip ? Promise.resolve(window.JSZip) : new Promise((res, rej) => {
-  const s = document.createElement('script'); s.src = JSZIP; s.crossOrigin = 'anonymous';
+  const s = document.createElement('script'); s.src = JSZIP; s.crossOrigin = 'anonymous'; s.integrity = SRI[JSZIP] || '';
   s.onload = () => res(window.JSZip); s.onerror = () => rej(new Error('Could not load the Word tools. Try again.'));
   document.head.append(s);
 });

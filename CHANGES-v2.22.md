@@ -51,6 +51,18 @@ Branch `feature/v2.22-notes-tracking`, from the 11 Dec 2026 feedback to-do list.
 - **Word editor:** text inside text boxes no longer shows the orange "changed" bar or the focus ring. Body paragraphs still show the bar.
 - **Regulations sidebar:** GPT's work was re-checked against the PDFs and merged. The result is in `Documents\Regulations\GPT\2026-12-11-claude-recheck.md`.
 
+## Fixes after the first test (11 Dec)
+
+- **Copy examples:** without the leading "1. ". Section 1 now reads "รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... ตาม".
+- **Carry notes from the Pitching card:** the carried text now shows in the boxes at once. Before, it was saved but the card kept the old text, and Save put the old text back.
+
+## Safety clean-up (code audit, 11 Dec)
+
+- **Old reset removed:** the server checked an old 31 Oct reset on every request. It would have emptied every feedback tab and binned the uploads again if one setting were ever lost (for example in a copied project). It is gone, with the dummy-data and pilot-demo code (about 290 lines).
+- **Library check:** the Excel, Word and PDF tools now load their libraries only if the files match a known fingerprint. (pdf.js itself is the exception.)
+- **CSV export:** text that starts with = + - or @ stays text in Excel. It can't run as a formula.
+- **Tests before deploy:** the server rule checks now also cover "one editor at a time", and GitHub runs them before every deploy.
+
 ## Sheet changes (added automatically on first use)
 
 - **PrePitch:** `Discretion Adjustment`, `Finished At`, `Finished By` at the end.

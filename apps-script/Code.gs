@@ -134,13 +134,6 @@ const PITCH_FIELDS = ['Summary', 'Discretion Adjustment', 'Final Approved Budget
 // Budget-form feedback (Pre-pitch, one per organization): sheet column -> log field name.
 const FORM_FIELDS = { 'Feedback Note': 'Budget form note', 'Budget Form Feedback File': 'Budget form file' };
 
-/* ---------- PILOT DEMO ----------
- * Sample submission for RS-ACA-01 (ชุมนุม TEDxThammasatU) so the pilot can be tested before real submissions exist.
- * Used only while the Submissions Sheet has no row for RS-ACA-01; saved Pre-pitch / Pitching rows replace the samples.
- * To remove: set DEMO = null.
- */
-const DEMO = null; // removed 31 Oct 2026: the sample RS-ACA-01 submission is gone
-
 const ACTIONS = {
   boot: boot_, org: org_, upload: upload_, savePrePitch: savePrePitch_, savePitching: savePitching_,
   admin: admin_, saveUsers: saveUsers_, setInCharge: setInCharge_, saveResubmit: saveResubmit_,
@@ -157,7 +150,6 @@ const ACTIONS = {
 function doPost(e) {
   MEMO_ = {};
   try {
-    dummyAfter_(); // 31 Oct 2026 18:00 Bangkok: the site starts again empty (once)
     const req = JSON.parse(e.postData.contents);
     const fn = ACTIONS[req.action];
     if (!fn) throw new Error('Unknown action');
@@ -174,12 +166,6 @@ function doPost(e) {
 
 function doGet(e) {
   MEMO_ = {};
-  try { dummyAfter_(); } catch (err) { /* the next request tries again */ }
-  // Dummy budget forms (v2.13.1): ?dummy=<DUMMY_KEY> (DummyData.gs) builds the next batch until it answers done.
-  const key = e && e.parameter && e.parameter.dummy;
-  if (key && typeof DUMMY_KEY !== 'undefined' && key === DUMMY_KEY && dummyOn_()) {
-    try { return json_(Object.assign({ ok: true }, dummySetup_())); } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); }
-  }
   return json_({ ok: true, service: 'TUSU Budget Pitching — Feedback' });
 }
 
@@ -416,7 +402,7 @@ function savePrePitch_(req, user) {
   const pdfOk = yesNo_(d.pdfOk);
   const sh = tab_('PrePitch');
   const at = rowOf_(sh, p.ref);
-  const old = (at && rowAt_(sh, at)) || demoRow_('PrePitch', p.ref) || {};
+  const old = (at && rowAt_(sh, at)) || {};
   const now = new Date();
   const row = {
     'Discretion Adjustment': keep_(d.disc, old['Discretion Adjustment'], 5000),
@@ -489,7 +475,7 @@ function savePitching_(req, user) {
   };
   const sh = tab_('Pitching');
   const at = rowOf_(sh, p.ref);
-  const old = (at && rowAt_(sh, at)) || demoRow_('Pitching', p.ref) || {};
+  const old = (at && rowAt_(sh, at)) || {};
   row['Finished At'] = old['Finished At'] || ''; row['Finished By'] = old['Finished By'] || '';
   row['Discretion Adjustment'] = keep_(d.disc, old['Discretion Adjustment'], 20000);
   const log = PITCH_FIELDS.filter(function (k) { return logText_(old[k]) !== logText_(row[k]); })
@@ -518,7 +504,7 @@ function saveMarked_(req, user) {
     const pp = project_(pm[1]);
     if (pp.org !== String(req.org || '')) throw new Error('Bad slot');
     const psh = tab_('PrePitch'); const pat = rowOf_(psh, pp.ref);
-    const w = preOut_((pat && rowAt_(psh, pat)) || demoRow_('PrePitch', pp.ref) || {});
+    const w = preOut_((pat && rowAt_(psh, pat)) || {});
     const d = { approvedBudget: w.approvedBudget, docxOk: w.docxOk, docxFile: w.docxFile, pdfOk: w.pdfOk, pdfFile: w.pdfFile, note: w.note, docs: w.docs };
     if (pm[2] === 'pdf') { d.pdfOk = 'No'; d.pdfFile = req.file; } else { d.docxOk = 'No'; d.docxFile = req.file; }
     return savePrePitch_({ ref: pp.ref, data: d }, user);
@@ -530,7 +516,7 @@ function saveMarked_(req, user) {
     const dp = project_(dm[1]);
     if (dp.org !== String(req.org || '')) throw new Error('Bad slot');
     const dsh = tab_('PrePitch'); const dat = rowOf_(dsh, dp.ref);
-    const dw = preOut_((dat && rowAt_(dsh, dat)) || demoRow_('PrePitch', dp.ref) || {});
+    const dw = preOut_((dat && rowAt_(dsh, dat)) || {});
     const i = dw.docs.map(function (f) { return f.id; }).indexOf(dm[2]);
     if (i < 0) throw new Error('That document is no longer in this project’s Documents');
     if (!req.file || !req.file.id) throw new Error('No file');
@@ -546,7 +532,7 @@ function saveMarked_(req, user) {
   if (p.org !== String(req.org || '')) throw new Error('Bad slot');
   const sh = tab_('Pitching');
   const at = rowOf_(sh, p.ref);
-  const was = pitchOut_((at && rowAt_(sh, at)) || demoRow_('Pitching', p.ref) || {});
+  const was = pitchOut_((at && rowAt_(sh, at)) || {});
   const k = notedKind_(req.file && req.file.name);
   if (!k) throw new Error('Noted documents must be Word or PDF files');
   const noted = was.noted.filter(function (f) { return notedKind_(f.name) !== k; }).concat([req.file]);
@@ -605,7 +591,7 @@ function carryNotesToPitching_(req, user) {
   const pre = preOut_((pat && rowAt_(psh, pat)) || {});
   if (!noted_(pre.note, pre.disc)) throw new Error('No saved Pre-pitch note to carry on');
   const sh = tab_('Pitching'); const at = rowOf_(sh, p.ref);
-  const was = pitchOut_((at && rowAt_(sh, at)) || demoRow_('Pitching', p.ref) || {});
+  const was = pitchOut_((at && rowAt_(sh, at)) || {});
   const join = function (old, add) {
     if (!String(add).trim()) return old;
     return text_(req.mode === 'append' && String(old).trim() ? old + '\n\n' + add : add, 20000);
@@ -623,7 +609,7 @@ function setFinished_(req, user) {
   phaseOn_('pitching');
   const sh = tab_('Pitching');
   const at = rowOf_(sh, p.ref);
-  const old = (at && rowAt_(sh, at)) || demoRow_('Pitching', p.ref) || {};
+  const old = (at && rowAt_(sh, at)) || {};
   const now = new Date();
   const was = old['Finished At'] ? 'Yes' : '';
   const is = req.finished === true ? 'Yes' : '';
@@ -650,7 +636,7 @@ function setPreFinished_(req, user) {
   phaseOn_('prepitch');
   const sh = tab_('PrePitch');
   const at = rowOf_(sh, p.ref);
-  const old = (at && rowAt_(sh, at)) || demoRow_('PrePitch', p.ref) || {};
+  const old = (at && rowAt_(sh, at)) || {};
   const now = new Date();
   const was = old['Finished At'] ? 'Yes' : '';
   const is = req.finished === true ? 'Yes' : '';
@@ -1385,32 +1371,6 @@ function mailData_(req, user) {
   return { orgs: outOrgs, projects: outProjects };
 }
 
-// One-time, from the Apps Script editor after deploying v2.9 (Run -> purgeProjectExcel): the Correct Excel file is
-// one per organization now, so every per-project Correct Excel file is moved to the Drive trash (Google empties it
-// after 30 days) and its cells are cleared. Each one is logged in Pitching_Log. Safe to run twice.
-function purgeProjectExcel() {
-  MEMO_ = {};
-  const sh = tab_('Pitching');
-  const rows = rows_(sh);
-  const col = TABS.Pitching.indexOf('Correct Excel File') + 1;
-  const twin = TABS.Pitching.indexOf('Correct Excel File' + TWIN) + 1;
-  const lg = tab_('Pitching_Log');
-  let files = 0; let projects = 0;
-  rows.forEach(function (r) {
-    const list = files_(r['Correct Excel File']);
-    if (!list.length) return;
-    const i = rowOf_(sh, r['Project Ref']) - 2; // rows_ leaves out blank rows: find the sheet row by key
-    list.forEach(function (f) { try { DriveApp.getFileById(f.id).setTrashed(true); files++; } catch (e) { Logger.log('Not found: ' + f.id); } });
-    sh.getRange(i + 2, col).clearContent();
-    if (twin) sh.getRange(i + 2, twin).setValue('[]');
-    lg.appendRow([new Date(), Session.getEffectiveUser().getEmail(), r['Project Ref'], r['Org Ref'], 'Correct Excel File',
-      cell_(logText_(list)), '(removed in v2.9: one Correct Excel file per organization)']);
-    projects++;
-  });
-  bump_('Pitching', 'Pitching_Log');
-  Logger.log('Trashed ' + files + ' files from ' + projects + ' projects');
-}
-
 // Removed organizations need only Submission_Log: skip the Organization and Project tabs unless already read.
 function submissionLog_() {
   if (MEMO_.subs) return MEMO_.subs.log;
@@ -1545,9 +1505,6 @@ function schedule_() {
       });
       cachePut_(c, key, out);
     }
-    if (DEMO) Object.keys(DEMO.Schedule).forEach(function (ref) {
-      if (!out.some(function (r) { return r.ref === ref; })) out.push(Object.assign({ ref: ref }, DEMO.Schedule[ref]));
-    });
     return out;
   });
 }
@@ -1658,229 +1615,8 @@ function subsRaw_() {
       };
       cachePut_(c, key, s);
     }
-    if (DEMO && !s.orgs.some(function (o) { return o['Org Ref'] === DEMO.org['Org Ref']; })) {
-      s.orgs.push(DEMO.org);
-      s.projects = s.projects.concat(DEMO.projects);
-    }
-    return dummy_(s);
+    return s;
   });
-}
-
-// Dummy data (23 Oct 2026): "Dummy Data Pitch1.xlsx" as round 2569A, so the site can be tried with a full round.
-// The rows are in DummyData.gs (DUMMY_DATA = { orgs, projects, log } in the Submissions columns), pushed to the
-// server only, never to git (names, emails and phones). Real rows always win: an organization that has a real 2569A
-// row gets no dummy rows. From DUMMY_UNTIL the rows are no longer read, so they disappear by themselves (the subs
-// stamp changes then, so no cached answer keeps them); after that, delete DummyData.gs.
-const DUMMY_UNTIL = Date.parse('2026-10-31T18:00:00+07:00');
-function dummyOn_() { return typeof DUMMY_DATA !== 'undefined' && Date.now() < DUMMY_UNTIL; }
-// The dummy budget forms made by dummySetup_: { <Org Ref>: file id, _folder: folder id } (script property).
-function dummyForms_() { return memo_('dummyForms', function () { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('DUMMY_FORMS') || '{}'); } catch (e) { return {}; } }); }
-function dummy_(s) {
-  if (!dummyOn_()) { dummyGone_(); return s; }
-  const real = {};
-  s.orgs.forEach(function (o) { if (roundOf_(o) === '2569A') real[o['Org Ref']] = true; });
-  const add = function (r) { return !real[r['Org Ref']]; };
-  const forms = dummyForms_();
-  const linked = function (o) { // the organization's budget form = its filled dummy form
-    const id = forms[o['Org Ref']];
-    return id ? Object.assign({}, o, { 'Budget Proposal Form (.xlsx)': 'https://drive.google.com/file/d/' + id + '/view' }) : o;
-  };
-  return { orgs: s.orgs.concat(DUMMY_DATA.orgs.filter(add).map(linked)), projects: s.projects.concat(DUMMY_DATA.projects.filter(add)), log: s.log.concat(DUMMY_DATA.log.filter(add)) };
-}
-// The end of the test (31 Oct 2026 18:00 Bangkok), at the first request after it, once: the site starts again as new.
-// 1. A copy of our Sheet ("... - before reset 2026-10-31", next to the daily backups, never rotated out).
-// 2. Every feedback tab emptied: Pre-pitch, Pitching, budget-form feedback, Correct Excel files, Re-submission
-//    decisions, case Open / Closed and every log. Users (without their persons-in-charge), Settings and Texts stay.
-// 3. Every file made in the organization folders since RESET_FROM (uploads, saved edits, Google copies, PDF drafts)
-//    and the dummy forms' folder go to the bin (Drive keeps it 30 days).
-// The pitching site's Submissions Sheet is not ours and is never touched.
-const RESET_FROM = Date.parse('2026-10-23T00:00:00+07:00');
-const RESET_TABS = ['PrePitch', 'PrePitch_Log', 'Pitching', 'Pitching_Log', 'OrgPrePitch', 'OrgPitching', 'Export_Log', 'Resubmission', 'Resubmission_Log', 'OrgStatus'];
-function dummyAfter_() {
-  if (Date.now() < DUMMY_UNTIL) return;
-  const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('DUMMY_RESET')) return;
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    if (props.getProperty('DUMMY_RESET')) return; // another request did it while this one waited
-    const out = dummyReset_();
-    props.setProperty('DUMMY_RESET', JSON.stringify(out));
-  } finally { lock.releaseLock(); }
-}
-function dummyReset_() {
-  const out = { at: new Date().toISOString(), backup: '', tabs: {}, people: 0, files: 0 };
-  // 1. Backup
-  const root = DriveApp.getRootFolder();
-  const found = root.getFoldersByName(BACKUP_FOLDER);
-  const folder = found.hasNext() ? found.next() : root.createFolder(BACKUP_FOLDER);
-  out.backup = DriveApp.getFileById(FEEDBACK_SHEET_ID).makeCopy('TUSU Pitch 2 Feedback - before reset ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH-mm'), folder).getId();
-  // 2. Tabs
-  RESET_TABS.forEach(function (name) {
-    const sh = tab_(name); const last = sh.getLastRow();
-    if (last > 1) {
-      sh.getRange(2, 1, last - 1, sh.getMaxColumns()).clearContent();
-      if (sh.getMaxRows() > 2) sh.deleteRows(3, sh.getMaxRows() - 2); // a blank row 2 stays (a sheet keeps one row)
-    }
-    out.tabs[name] = Math.max(0, last - 1);
-  });
-  const users = tab_('Users'); const col = TABS.Users.indexOf('Org Refs') + 1;
-  if (users.getLastRow() > 1) { users.getRange(2, col, users.getLastRow() - 1, 1).clearContent(); out.people = users.getLastRow() - 1; }
-  // 3. Files
-  const trash = function (f) { const it = f.getFiles(); while (it.hasNext()) { const x = it.next(); if (x.getDateCreated().getTime() >= RESET_FROM) { x.setTrashed(true); out.files++; } } const sub = f.getFolders(); while (sub.hasNext()) trash(sub.next()); };
-  trash(DriveApp.getFolderById(DRIVE_FOLDER_ID));
-  dummyGone_();
-  bump_();
-  return out;
-}
-
-// After DUMMY_UNTIL (or once DummyData.gs is deleted): the dummy forms' folder goes to the bin, at the first request.
-function dummyGone_() {
-  const forms = dummyForms_(); if (!forms._folder) return;
-  try { DriveApp.getFolderById(forms._folder).setTrashed(true); } catch (e) { /* already gone */ }
-  PropertiesService.getScriptProperties().deleteProperty('DUMMY_FORMS');
-  MEMO_.dummyForms = {};
-}
-
-// Builds the dummy budget forms, a batch per run (a run stops at 6 minutes), into a folder in the Drive folder.
-// Each: the template (DUMMY_FORM_B64) filled by dfForm_ with the organization and its projects, each project's
-// budget lines read from its proposal .docx (dfBudget_). Answers { made, left, done, errors }.
-function dummySetup_() {
-  const props = PropertiesService.getScriptProperties();
-  const got = JSON.parse(props.getProperty('DUMMY_FORMS') || '{}');
-  let folder = null;
-  try { folder = got._folder ? DriveApp.getFolderById(got._folder) : null; } catch (e) { folder = null; }
-  if (!folder) { folder = DriveApp.getFolderById(DRIVE_FOLDER_ID).createFolder('Dummy 2569A budget forms (deleted 31 Oct 2026 18:00)'); got._folder = folder.getId(); }
-  const tpl = Utilities.newBlob(Utilities.base64Decode(DUMMY_FORM_B64), 'application/zip', 'form.xlsx'); // unzip takes zip-typed blobs only
-  const start = Date.now(); let made = 0; const errors = [];
-  const editable = /^(xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/worksheets\/sheet\d+\.xml)$/;
-  for (let i = 0; i < DUMMY_DATA.orgs.length; i++) {
-    const o = DUMMY_DATA.orgs[i]; const ref = o['Org Ref'];
-    if (got[ref]) continue;
-    if (Date.now() - start > 4.5 * 60e3) break;
-    const projects = DUMMY_DATA.projects.filter(function (p) { return p['Org Ref'] === ref; })
-      .sort(function (a, b) { return Number(a['Project No']) - Number(b['Project No']); })
-      .map(function (p) { return { name: String(p['Project Name'] || p['Project Ref']), items: docItems_(p['Proposal .docx'], p['Project Ref'], errors) }; });
-    const parts = Utilities.unzip(tpl);
-    const files = {};
-    parts.forEach(function (b) { if (editable.test(b.getName())) files[b.getName()] = b.getDataAsString('UTF-8'); });
-    const out = dfForm_(files, String(o['Organization'] || ref), projects);
-    const blobs = parts.map(function (b) { return out[b.getName()] != null ? Utilities.newBlob(out[b.getName()], 'application/xml', b.getName()) : b; });
-    const file = folder.createFile(Utilities.zip(blobs, ref + ' budget proposal form (dummy 2569A).xlsx').setContentType(KINDS.xlsx));
-    got[ref] = file.getId(); made++;
-    props.setProperty('DUMMY_FORMS', JSON.stringify(got));
-  }
-  const left = DUMMY_DATA.orgs.filter(function (o) { return !got[o['Org Ref']]; }).length;
-  return { made: made, left: left, done: !left, folder: got._folder, errors: errors.slice(0, 30) };
-}
-// A proposal's budget lines (its .docx on Drive); [] when it can't be read.
-function docItems_(link, ref, errors) {
-  const id = (String(link || '').match(/[?&]id=([\w-]+)|\/d\/([\w-]+)/) || []).slice(1).filter(Boolean)[0];
-  if (!id) return [];
-  try {
-    const doc = Utilities.unzip(DriveApp.getFileById(id).getBlob().setContentType('application/zip')).filter(function (b) { return b.getName() === 'word/document.xml'; })[0];
-    return doc ? dfBudget_(doc.getDataAsString('UTF-8')) : [];
-  } catch (e) { errors.push(ref + ': ' + (e && e.message || e)); return []; }
-}
-// Dummy budget forms (23 Oct 2026, v2.13.1): each dummy organization's "Budget Proposal Form (.xlsx)" is the real
-// form template filled with its own projects. Each project's budget lines are read from the budget table of its
-// proposal .docx: item text, unit price x quantity x times when the item says so, and the six funding columns
-// (student fund: credit card / loan / no loan, sponsor: credit card / loan / no loan). The template's locks stay;
-// Excel recalculates on open. Pure string functions here; dummySetup_ does the Drive and zip work.
-
-// The budget table of a proposal (word/document.xml): [{ text, price, qty, times, amounts: [6 numbers] }].
-function dfBudget_(xml) {
-  const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) || [];
-  const text = function (s) { return (s.match(/<w:t(?: [^>]*)?>[^<]*<\/w:t>/g) || []).map(function (t) { return t.replace(/<[^>]+>/g, ''); }).join('').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); };
-  const table = tables.filter(function (t) { return text(t).indexOf('รายการงบประมาณ') >= 0; })[0];
-  if (!table) return [];
-  const items = [];
-  (table.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) || []).forEach(function (row) {
-    const cells = (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) || []).map(function (c) { return text(c).replace(/\s+/g, ' ').trim(); });
-    if (cells.length < 3 || !/^\d+\.?$/.test(cells[0])) return;
-    const amounts = cells.slice(2, 8).map(dfNum_);
-    while (amounts.length < 6) amounts.push(0);
-    const total = amounts.reduce(function (a, b) { return a + b; }, 0);
-    const it = { text: cells[1], price: total, qty: 1, times: 1, amounts: amounts };
-    // "(100 คน x 60 บาท x 7 มื้อ = 42,000 บาท)": the number with บาท is the unit price, the others multiply.
-    const m = cells[1].match(/\(([^()]*[x×*][^()]*)\)\s*$/i) || cells[1].match(/\(([^()]*[x×*][^()]*)\)/i);
-    if (m) {
-      const parts = m[1].split('=')[0].split(/\s[x×*]\s|[x×*]/i);
-      let price = null; const mult = [];
-      parts.forEach(function (p) {
-        const n = dfNum_(p); if (!n) return;
-        if (price == null && /บาท/.test(p)) price = n; else mult.push(n);
-      });
-      if (price != null && mult.length) { it.price = price; it.qty = mult[0]; it.times = mult.slice(1).reduce(function (a, b) { return a * b; }, 1); }
-    }
-    if (it.text) items.push(it);
-  });
-  return items.slice(0, 98);
-}
-function dfNum_(s) { const m = String(s || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? Number(m[0]) : 0; }
-
-// Writes cells into a worksheet's XML. cells: { 'B5': 'text' | number | null (empty) }. Every cell keeps its style.
-function dfCells_(xml, cells) {
-  const esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-  Object.keys(cells).forEach(function (ref) {
-    const v = cells[ref];
-    const re = new RegExp('<c r="' + ref + '"((?:\\s+[\\w:]+="[^"]*")*)\\s*(?:/>|>[\\s\\S]*?</c>)');
-    const m = xml.match(re);
-    const s = m ? (m[1].match(/\ss="\d+"/) || [''])[0] : '';
-    const cell = v == null || v === '' ? '<c r="' + ref + '"' + s + '/>'
-      : typeof v === 'number' ? '<c r="' + ref + '"' + s + '><v>' + v + '</v></c>'
-        : '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
-    if (m) { xml = xml.replace(re, cell); return; }
-    // No such cell yet: add it to its row, in column order.
-    const row = ref.match(/\d+$/)[0];
-    const rre = new RegExp('(<row r="' + row + '"[^>]*>)([\\s\\S]*?)(</row>)');
-    if (rre.test(xml)) {
-      xml = xml.replace(rre, function (all, a, body, z) {
-        const col = function (r) { const l = r.replace(/\d+/g, ''); return l.split('').reduce(function (n, ch) { return n * 26 + ch.charCodeAt(0) - 64; }, 0); };
-        const parts = body.match(/<c r="[A-Z]+\d+"[\s\S]*?(?:\/>|<\/c>)/g) || [];
-        let i = 0; while (i < parts.length && col(parts[i].match(/r="([A-Z]+)/)[1]) < col(ref)) i++;
-        parts.splice(i, 0, cell);
-        return a + parts.join('') + z;
-      });
-    }
-  });
-  return xml;
-}
-
-// The filled form's changed parts. files: { path: text } of the template's workbook.xml, workbook rels and sheets.
-// org: name; projects: [{ name, items }] in project order (max 10). Returns { path: new text }.
-function dfForm_(files, org, projects) {
-  const wb = files['xl/workbook.xml']; const rels = files['xl/_rels/workbook.xml.rels'];
-  const target = {};
-  (rels.match(/<Relationship [^>]*>/g) || []).forEach(function (r) {
-    const id = (r.match(/Id="([^"]+)"/) || [])[1]; const t = (r.match(/Target="([^"]+)"/) || [])[1];
-    if (id && t) target[id] = 'xl/' + t.replace(/^\/?xl\//, '');
-  });
-  const sheet = {};
-  (wb.match(/<sheet [^>]*>/g) || []).forEach(function (s) {
-    const name = (s.match(/name="([^"]+)"/) || [])[1]; const id = (s.match(/r:id="([^"]+)"/) || [])[1];
-    if (name && id) sheet[name] = target[id];
-  });
-  const out = {};
-  out[sheet.Summary] = dfCells_(files[sheet.Summary], { A2: org });
-  projects.slice(0, 10).forEach(function (p, i) {
-    const path = sheet['Project' + (i + 1)]; if (!path) return;
-    const cells = { A1: p.name };
-    // One row per budget line from row 5; rows 5 and 6 (the template's two example lines) are always rewritten.
-    const last = 4 + Math.max(p.items.length, 2);
-    for (let r = 5; r <= last; r++) {
-      const it = p.items[r - 5];
-      cells['B' + r] = it ? it.text : null;
-      cells['C' + r] = it ? it.price : 0;
-      cells['D' + r] = it ? it.qty : 0;
-      cells['E' + r] = it ? it.times : 0;
-      ['G', 'H', 'I', 'J', 'K', 'L'].forEach(function (c, k) { cells[c + r] = it ? it.amounts[k] : 0; });
-    }
-    out[path] = dfCells_(files[path], cells);
-  });
-  // Excel works every formula out again when it opens the file.
-  out['xl/workbook.xml'] = /<calcPr\b/.test(wb) ? wb.replace(/<calcPr\b(?![^>]*fullCalcOnLoad)/, '<calcPr fullCalcOnLoad="1"') : wb;
-  return out;
 }
 
 // Round code of a Submissions row: its Round column, else the part of Org Key before the organization
@@ -1892,17 +1628,8 @@ function roundOf_(r) {
 }
 function orgKey_(r) { return roundOf_(r) + '_' + r['Org Ref']; }
 
-// Our PrePitch / Pitching rows, plus pilot samples for demo projects that have no saved row yet.
-function feedbackRows_(name) { return memo_('fb:' + name, function () { return feedbackRows0_(name); }); }
-function feedbackRows0_(name) {
-  const rows = tabRows_(name);
-  if (!DEMO || !subs_().projects.some(function (p) { return p['Org Ref'] === DEMO.org['Org Ref'] && DEMO.projects.indexOf(p) >= 0; })) return rows;
-  const have = rows.map(function (r) { return r['Project Ref']; });
-  return rows.concat(Object.keys(DEMO[name]).filter(function (ref) { return have.indexOf(ref) < 0; }).map(function (ref) { return demoRow_(name, ref); }));
-}
-function demoRow_(name, ref) {
-  return DEMO && DEMO[name][ref] ? Object.assign({ 'Project Ref': ref, 'Updated At': DEMO.org['Submitted At'] }, DEMO[name][ref]) : null;
-}
+// Our PrePitch / Pitching rows.
+function feedbackRows_(name) { return tabRows_(name); }
 
 // The project as it stands in the latest submission; the organization always comes from here, never from the client.
 function project_(ref) {
@@ -2142,8 +1869,7 @@ function cached_(key, fn) {
 // Submissions Sheet, 'schedule' = the scheduling site's Sheet ('-' when not set). A change there changes every key
 // built on it, so new submissions show within about STAMP_SECONDS without re-reading unchanged Sheets.
 function stamp_(name) {
-  // Dummy data on / off, or more dummy forms made = new cache keys, so no cached answer keeps old rows or links.
-  return stamp0_(name) + (name === 'subs' && dummyOn_() ? '+dummy' + Object.keys(dummyForms_()).length : '');
+  return stamp0_(name);
 }
 function stamp0_(name) {
   return memo_('stamp:' + name, function () {
@@ -2489,7 +2215,7 @@ function markupExport_(req, user) {
 // no beat for EDIT_HOLD_MS is free again. Anyone else who opens the file asks the holder to share: Yes = the holder
 // saves to the site and everyone moves to one Google copy made from that saved file; No, or no answer within
 // EDIT_ASK_MS = the asker stays read-only. State lives in the script cache only (edit:<file id>), never in a Sheet,
-// so these calls stay fast. The rules are presenceStep_ (no Google services: tested in Node).
+// so these calls stay fast. The rules are presenceStep_ (no Google services: tested in tools/test-server.mjs).
 const EDIT_HOLD_MS = 60e3; // a hold with no beat for this long is free
 const EDIT_ASK_MS = 60e3; // a request with no answer for this long has timed out
 const EDIT_SEEN_MS = 15e3; // the holder is shown only requests whose asker checked in this recently
@@ -2676,25 +2402,6 @@ function dailyBackup() {
   all.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; }); // newest first (dates sort as text)
   all.slice(BACKUP_KEEP).forEach(function (f) { f.setTrashed(true); });
   Logger.log('Backup ' + name + ' in ' + folder.getUrl() + ' (' + Math.min(all.length, BACKUP_KEEP) + ' kept)');
-}
-
-/** Run once from the editor after deploying v2.5: fills the hidden file twins of rows saved before them. */
-function backfillFileJson() {
-  ['PrePitch', 'Pitching'].forEach(function (name) {
-    const sh = tab_(name);
-    if (sh.getLastRow() < 2) return;
-    const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
-    const v = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
-    FILE_COLS.forEach(function (c) {
-      const i = head.indexOf(c); const t = head.indexOf(c + TWIN);
-      if (i < 0 || t < 0) return;
-      const rich = sh.getRange(2, i + 1, v.length, 1).getRichTextValues();
-      const raw = sh.getRange(2, i + 1, v.length, 1).getValues();
-      sh.getRange(2, t + 1, v.length, 1).setValues(v.map(function (r, n) { return [r[0] === '' ? '' : JSON.stringify(filesIn_(rich[n][0], raw[n][0]))]; }));
-    });
-  });
-  bump_('PrePitch', 'Pitching');
-  Logger.log('File twins filled.');
 }
 
 /** Run once from the editor: authorizes the scopes and creates our tabs. */

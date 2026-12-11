@@ -5,12 +5,13 @@
 // - each sheet's <sheetProtection> element and the <workbookProtection> element, copied as XML, so the password hash
 //   stays the same and the site never needs the password.
 // Both arguments are ArrayBuffers of .xlsx files; resolves the re-locked .xlsx as an ArrayBuffer.
+import { SRI } from './libs.js';
 const EXCELJS = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
 const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 
 const script = (src, global) => new Promise((res, rej) => {
   if (window[global]) { res(window[global]); return; }
-  const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous';
+  const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous'; s.integrity = SRI[src] || '';
   s.onload = () => res(window[global]); s.onerror = () => rej(new Error('Could not load the Excel tools. Try again.'));
   document.head.append(s);
 });

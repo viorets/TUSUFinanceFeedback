@@ -111,13 +111,14 @@ function restoreKept(k) {
 // A file saved by the editor tab (v2.12): it replaces the Correct Excel file, or the Noted Word file / PDF of its slot
 // (v2.15; a slot from before v2.15 goes by the file's type). Since v2.16 the editor has saved it into the card
 // already (pitch / orgPitch: the card as saved): only the card's other unsaved edits stay unsaved here.
-function marked({ org, slot, file, pitch, orgPitch }, said = '') {
+function marked({ org, slot, file, pitch, orgPitch, prev }, said = '') {
   if (!st?.el.isConnected || !st.can || org !== orgRef()) return false;
   const nm = String(slot).match(/^notes:(.+)$/); // v2.22: notes carried from Pre-pitch (saved already)
   if (nm) {
     const ref = nm[1]; const sec = pitch && st.form[ref] && st.el.querySelector(`.pcard[data-ref="${CSS.escape(ref)}"]`);
     if (!sec) return false;
-    const was = pick(st.d.pitch[ref]); const f = st.form[ref];
+    // prev (carried from this card): d.pitch already holds the new Summary, so compare with the one before.
+    const was = pick(prev !== undefined ? prev || {} : st.d.pitch[ref]); const f = st.form[ref];
     st.d.pitch[ref] = pitch; st.ctx.persist?.(); forget('dashboard'); forget('boot'); progress(st.el, st.d, 'pitching');
     // Unsaved edits to the Summary here stay (the card then shows "Not saved"); otherwise the carried text shows.
     if (f.summary === was.summary && f.disc === was.disc) {

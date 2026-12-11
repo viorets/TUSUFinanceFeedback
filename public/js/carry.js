@@ -85,5 +85,5 @@ async function carryNotes(d, ref, org) {
   const out = await busy(tr('Carrying notes to Pitching…', 'กำลังส่งบันทึกไปขั้นนำเสนอ…'), () => call('carryNotesToPitching', { ref, org, mode }));
   d.pitch = d.pitch || {}; d.pitch[ref] = out.pitch;
   forget('dashboard'); forget('boot');
-  return { ...out, slot: `notes:${ref}` };
+  return { ...out, slot: `notes:${ref}`, prev: cur || null }; // prev: the Summary before, for the open card's "unsaved edits" check
 }

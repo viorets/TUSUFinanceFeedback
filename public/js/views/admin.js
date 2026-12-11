@@ -14,13 +14,12 @@ import { ORGS } from '../masterdata.js';
 import { PENDING } from '../project.js';
 import { STEPS } from '../timeline.js';
 import { MARKUP_FONTS as FONTS } from '../markup-fonts.js';
+import { xlsx } from '../markup/libs.js';
 
 const ROLES = ['Admin', 'Chief', 'Staff', 'Data team staff'];
 const PHASE_LIST = [['prepitch', () => tr('Pre-pitch', 'ก่อนการนำเสนอ')], ['pitching', () => tr('Pitching', 'การนำเสนอ')], ['resubmit', () => tr('Re-submission', 'การส่งแก้ไข')]];
 const roleLabel = ROLE_LABEL;
 const title = (ic, text, extra = '') => `<h2 class="section-title">${icon(ic, 20)}${text}${extra}</h2>`;
-// SheetJS builds the Excel file in the browser; loaded only when an Excel export is saved.
-const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 let st = null; // { users (working copy), saved (JSON), phases (draft), phasesSaved (JSON), save: { users, phases } }
 
 const usersDirty = () => !!st?.users && JSON.stringify(st.users) !== st.saved;
@@ -576,7 +575,8 @@ function flatRows(d) {
 function saveCsv(d) {
   const rows = flatRows(d);
   const head = [...new Set(rows.flatMap((r) => Object.keys(r)))];
-  const q = (v) => { const t = v == null ? '' : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  // Text starting with = + - @ (or a tab / return) would run as a formula in Excel: a leading ' keeps it text.
+  const q = (v) => { const t = v == null ? '' : typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const text = [head.map(q).join(','), ...rows.map((r) => head.map((h) => q(r[h])).join(','))].join('\r\n');
   download(new Blob([`﻿${text}`], { type: 'text/csv;charset=utf-8' }), `pitch-feedback-${stamp()}.csv`); // BOM: Excel reads Thai as UTF-8
   // Emails: their own file, one row per email.
@@ -587,15 +587,7 @@ function saveCsv(d) {
   }
 }
 
-let xlsxLoad = null;
-const loadXlsx = () => xlsxLoad || (xlsxLoad = new Promise((res, rej) => {
-  if (window.XLSX) { res(window.XLSX); return; }
-  const s = document.createElement('script');
-  s.src = XLSX_URL; s.crossOrigin = 'anonymous';
-  s.onload = () => res(window.XLSX);
-  s.onerror = () => { xlsxLoad = null; rej(new Error(tr('Couldn’t load the Excel tool. Try CSV, or try again.', 'โหลดเครื่องมือ Excel ไม่ได้ ลองใช้ CSV หรือลองใหม่'))); };
-  document.head.append(s);
-}));
+const loadXlsx = () => xlsx().catch(() => { throw new Error(tr('Couldn’t load the Excel tool. Try CSV, or try again.', 'โหลดเครื่องมือ Excel ไม่ได้ ลองใช้ CSV หรือลองใหม่')); });
 
 // v2.10: the Pre-pitch and Pitching sheets end with the same summary row: project count and the budget total.
 function withTotal(rows) {

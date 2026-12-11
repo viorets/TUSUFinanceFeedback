@@ -128,4 +128,19 @@ test('Export note columns: merged with n blank lines (empty side skipped) or two
   assert.equal(g.mergeOf_(-3), 0);
 });
 
+test('One editor at a time: a second person waits, an unanswered request times out, a lapsed hold is free', () => {
+  const g = load();
+  const A = { email: 'a@x' }; const B = { email: 'b@x' };
+  const step = (e, op, who, t) => g.presenceStep_(e && JSON.parse(JSON.stringify(e)), op, who, t, {});
+  let r = step(null, 'claim', A, 0);
+  assert.equal(r.out.state, 'mine');
+  r = step(r.entry, 'claim', B, 1000);
+  assert.equal(r.out.state, 'busy'); // B can't edit while A holds it
+  const asked = step(r.entry, 'beat', A, 20e3).entry; // A keeps beating
+  assert.equal(step(asked, 'ask', B, 30e3).out.state, 'wait');
+  const late = step(asked, 'beat', A, 50e3).entry;
+  assert.equal(step(late, 'ask', B, 62e3).out.state, 'timeout'); // no answer within a minute: B stays read-only
+  assert.equal(step(late, 'claim', B, 50e3 + 61e3).out.state, 'mine'); // A stopped beating for over a minute
+});
+
 console.log(n, 'passed');

@@ -10,6 +10,7 @@
 // Fonts from the user's computer (addFontFile): kept in this browser only (IndexedDB), shown with FontFace and
 // embedded like the site's own; a file of EucrosiaUPC replaces reading it from the computer (so Safari can use it).
 
+import { SRI } from './libs.js';
 let FONT_DIR = new URL('../fonts/', import.meta.url).href;
 // Where the font files are, when this module is not in js/ beside fonts/ (the Feedback site keeps it in js/markup/).
 export const setFontDir = (url) => { FONT_DIR = new URL(url, document.baseURI).href.replace(/\/?$/, '/'); };
@@ -84,7 +85,7 @@ export function spreadPieces(line, mode) {
 
 let fontkitP = null;
 export const loadFontkit = () => fontkitP ||= window.fontkit ? Promise.resolve(window.fontkit) : new Promise((res, rej) => {
-  const s = document.createElement('script'); s.src = FONTKIT; s.crossOrigin = 'anonymous';
+  const s = document.createElement('script'); s.src = FONTKIT; s.crossOrigin = 'anonymous'; s.integrity = SRI[FONTKIT] || '';
   s.onload = () => res(window.fontkit); s.onerror = () => { fontkitP = null; rej(new Error('Could not load the font tools. Try again.')); }; document.head.append(s);
 });
 const bytesCache = new Map();

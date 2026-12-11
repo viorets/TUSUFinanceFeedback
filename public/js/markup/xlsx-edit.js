@@ -7,6 +7,7 @@
 // cells of the selection for this edit only (the workbook's own lock flags are never changed, so the saved file has them
 // locked again); the handle's unlocked() lists them for the site's log. On a protected sheet, rows, columns, merges,
 // filters and sorting are not changed (they would move cells against the original lock layout).
+import { SRI } from './libs.js';
 import { relock } from './xlsx-relock.js';
 import { cssZoom, findingsPanel, floatBar, fullScreen, noticeBox, viewBar, BI } from './view-tools.js';
 import { fileTab, ribbon, RI, setPressed } from './ribbon.js';
@@ -28,7 +29,7 @@ const NUMFMT = [['General', 'General'], ['#,##0', 'Number 1,234'], ['#,##0.00', 
   ['0%', 'Percent 12%'], ['0.00%', 'Percent 12.34%'], ['d/m/yyyy', 'Date 31/12/2026'], ['[$-th-TH,107]d mmm bbbb', 'Thai date 31 ธ.ค. 2569'], ['@', 'Text']];
 
 const script = (src, global) => window[global] ? Promise.resolve(window[global]) : new Promise((res, rej) => {
-  const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous';
+  const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous'; s.integrity = SRI[src] || '';
   s.onload = () => res(window[global]); s.onerror = () => rej(new Error('Could not load the Excel tools. Try again.'));
   document.head.append(s);
 });

@@ -14,6 +14,7 @@
 // colour, which starts at the admin console's default. Apply default style (v2.21, this site only) gives the picked
 // text box or edited paragraph the admin's font and text colour. extras turns off Sign, Table, Add page and form
 // filling (Feedback passes all false).
+import { SRI } from './libs.js';
 import { normHex, pairHex } from './hex-color.js';
 import { clipboardImage, dropStamp, keepStamp, pasteFailed, recentStamps, stampImage } from './signatures.js';
 import { SPREAD, addFontFile, fontFile, fontStack, lineRuns, loadFontkit, loadUserFonts, ownFont, siteFont, spreadPieces, textWriter } from './pdf-realtext.js';
@@ -92,7 +93,7 @@ export function loadLibs() { // pdf.js and pdf-lib, loaded once (also used by js
     import(PDFJS).then((m) => { m.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return m; }),
     new Promise((res, rej) => {
       if (window.PDFLib) { res(window.PDFLib); return; }
-      const s = document.createElement('script'); s.src = PDFLIB; s.crossOrigin = 'anonymous';
+      const s = document.createElement('script'); s.src = PDFLIB; s.crossOrigin = 'anonymous'; s.integrity = SRI[PDFLIB] || '';
       s.onload = () => res(window.PDFLib); s.onerror = () => { libs = null; rej(new Error('Could not load the PDF tools. Try again.')); };
       document.head.append(s);
     }),
