@@ -167,6 +167,16 @@ test('Carry notes: the budget-form note into the Correct Excel note', () => {
   assert.throws(() => run('append', ' ', 'old'), /No saved Pre-pitch note/);
 });
 
+test('Control saved from an older page keeps the Required rows it does not know', () => {
+  const g = load({ 'pre.finished': true, 'pre.formNote': true });
+  g.needControl_ = () => {}; let saved = null; g.setSetting_ = (k, v) => { saved = JSON.parse(v); };
+  const out = g.saveRequired_({ required: { 'pitch.summary': true } }, user);
+  assert.equal(out.required['pre.finished'], true);
+  assert.equal(saved['pre.formNote'], true);
+  assert.equal(saved['pitch.summary'], true);
+  assert.equal(saved['pitch.noted'], false);
+});
+
 test('One editor at a time: a second person waits, an unanswered request times out, a lapsed hold is free', () => {
   const g = load();
   const A = { email: 'a@x' }; const B = { email: 'b@x' };

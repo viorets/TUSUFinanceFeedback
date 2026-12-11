@@ -105,3 +105,12 @@ Existing rows keep their cells. A page from v2.21 that saves a card keeps its pa
 - **Pre-pitch, Feedback on the budget form:** Note now shows the required star. The box has **Mark as done**, and **Carry notes to Pitching** copies its note into the Correct Excel note.
 - **Pitching, Correct Excel file:** a new **Note** field (one section; new Sheet column `Note` on OrgPitching). The box gets **From Pre-pitch: notes** and **From Pre-pitch: .xlsx**. Mark as finished waits for the note when it is required.
 - **Copy examples:** each section shows the briefed example, and Copy gives the fill-in template.
+
+## Audit fixes (11 Dec 2026)
+
+- Control saved from a page opened before a release keeps the Required rows that page did not know (`saveRequired_`).
+- Every server answer carries its version; a page opened before a release shows "A new version of the site is out … Reload".
+- The progress banner links to the Budget proposal form or Correct Excel file box when that box keeps the projects unfinished.
+- My projects shows a Pre-pitch progress column.
+- Org page and the list show only the phases that are on.
+- The v2.21/v2.22 test deployments and the v222-test preview channel are deleted.

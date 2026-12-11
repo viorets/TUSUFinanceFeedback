@@ -47,7 +47,23 @@ async function once(action, body, wait) {
   let out;
   try { out = JSON.parse(text); } catch { throw new Error(tr('BUSY: the server is busy — please try again', 'BUSY: เซิร์ฟเวอร์ไม่ว่าง — กรุณาลองใหม่')); } // Google's "too many" page
   if (!out.ok) throw Object.assign(new Error(message(out.error)), { code: out.error });
+  newVersion(out.v);
   return out;
+}
+
+// This page's release; keep in step with CODE_VERSION in Code.gs. A page opened before a release keeps running its
+// old code, so when the server answers with another version a lasting notice asks for a reload (once per page).
+const VERSION = 'v2.22';
+let told = false;
+function newVersion(v) {
+  if (told || !v || v === VERSION) return;
+  told = true;
+  const n = document.createElement('div');
+  n.className = 'notice orange new-version';
+  n.setAttribute('role', 'status');
+  n.innerHTML = `<span>${tr('A new version of the site is out. Save your work, then reload.', 'มีเว็บไซต์เวอร์ชันใหม่ กรุณาบันทึกงาน แล้วโหลดหน้าใหม่')}</span><button type="button" class="btn primary">${tr('Reload', 'โหลดใหม่')}</button>`;
+  n.querySelector('button').onclick = () => location.reload();
+  document.body.append(n);
 }
 
 // Save conflicts (v2.8) come back as codes: someone else saved after this page loaded, so nothing was written.

@@ -161,7 +161,7 @@ function doPost(e) {
     user.email = mainEmail_(user.email);
     user.role = roleOf_(user.email);
     if (!user.role) throw new Error('NO_ACCESS');
-    return json_(Object.assign({ ok: true }, fn(req, user)));
+    return json_(Object.assign({ ok: true, v: CODE_VERSION }, fn(req, user))); // v: pages opened before a release say so (api.js)
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   }
@@ -1097,7 +1097,8 @@ function saveRequired_(req, user) {
   needControl_(user);
   const v = req.required || {};
   const out = {};
-  Object.keys(QUESTIONS).forEach(function (k) { out[k] = k in v ? v[k] === true : QUESTIONS[k]; });
+  // A question the page did not send (an older page) keeps its saved choice, as savePhases_ does.
+  Object.keys(QUESTIONS).forEach(function (k) { out[k] = k in v ? v[k] === true : required_()[k]; });
   setSetting_('Required', JSON.stringify(out), user);
   return { required: out };
 }

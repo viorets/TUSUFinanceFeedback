@@ -275,6 +275,12 @@ const DONE = {
   pitching: () => tr('Every project has its required answers', 'ทุกโครงการตอบคำถามที่จำเป็นครบแล้ว'),
   resubmit: () => tr('Every project has a decision', 'ทุกโครงการตัดสินแล้ว'),
 };
+// The organization's own box, when one of its rules keeps every project unfinished: [selector, label].
+const BOX = {
+  prepitch: (d) => (FORM_MISSING(d) || (isReq(d, 'pre.formFinished') && !d.orgPre?.finished)) && ['.budget-form', tr('Budget proposal form', 'แบบฟอร์มรายการงบประมาณ')],
+  pitching: (d) => (XL_MISSING(d) || (isReq(d, 'pitch.excelFinished') && !d.orgPitch?.finished)) && ['.xl-box', tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข')],
+  resubmit: () => false,
+};
 let onlyOpen = false; // "Unfinished only": kept while moving between tabs and organizations
 
 // Banner at the top of a tab (an element with data-progress inside el): unfinished count, meter, a link to each
@@ -282,14 +288,14 @@ let onlyOpen = false; // "Unfinished only": kept while moving between tabs and o
 export function progress(el, d, tab) {
   const host = el.querySelector('[data-progress]');
   const open = d.projects.filter((p) => UNFINISHED[tab](d, p));
-  const n = open.length; const all = d.projects.length;
+  const n = open.length; const all = d.projects.length; let box;
   host.className = `progress ${n ? 'open' : 'done'}`;
   host.refresh = () => progress(el, d, tab);
   host.innerHTML = `<div class="pg-main">${icon(n ? 'alert' : 'check', 28)}
       <div class="grow"><b>${n ? tr('{n} of {all} projects unfinished', 'ยังไม่ครบ {n} จาก {all} โครงการ', { n, all }) : esc(DONE[tab]())}</b>
         <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${all - n}" aria-label="${esc(tr('Finished projects', 'โครงการที่ครบแล้ว'))}"><i style="width:${all ? ((all - n) / all) * 100 : 100}%"></i></div></div>
       ${n ? `<label class="check"><input type="checkbox" data-only ${onlyOpen ? 'checked' : ''}>${tr('Unfinished only', 'เฉพาะที่ยังไม่ครบ')}</label>` : ''}</div>
-    ${n ? `<div class="pg-jump">${open.map((p) => `<a href="#" data-jump="${esc(p.ref)}" title="${esc(p.name || '')}">${esc(tr('Project {n}', 'โครงการที่ {n}', { n: projNo(p.ref) }))}</a>`).join('')}</div>` : ''}`;
+    ${n ? `<div class="pg-jump">${(box = BOX[tab](d)) ? `<a href="#" data-jump-box="${box[0]}">${esc(box[1])}</a>` : ''}${open.map((p) => `<a href="#" data-jump="${esc(p.ref)}" title="${esc(p.name || '')}">${esc(tr('Project {n}', 'โครงการที่ {n}', { n: projNo(p.ref) }))}</a>`).join('')}</div>` : ''}`;
   const keep = new Set(open.map((p) => p.ref));
   el.querySelectorAll('.pcard[data-ref]').forEach((c) => { c.hidden = onlyOpen && n > 0 && !keep.has(c.dataset.ref); });
 }
@@ -299,10 +305,10 @@ document.addEventListener('change', (e) => {
   e.target.closest('[data-progress]').refresh();
 });
 document.addEventListener('click', (e) => {
-  const j = e.target.closest('[data-jump]');
+  const j = e.target.closest('[data-jump], [data-jump-box]');
   if (!j) return;
   e.preventDefault();
-  document.querySelector(`.pcard[data-ref="${CSS.escape(j.dataset.jump)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.querySelector(j.dataset.jumpBox || `.pcard[data-ref="${CSS.escape(j.dataset.jump)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
 /* ---------- a card's saved data, read only (v2.18) ---------- */
