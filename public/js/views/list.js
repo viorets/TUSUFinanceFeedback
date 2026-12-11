@@ -26,7 +26,7 @@ import { $, esc, icon, toast, num2, dateTimeFmt, dialog } from '../ui.js';
 import { cached, call, peek, remember, forget } from '../api.js';
 import { CAMPUSES, CATEGORIES, ORGS } from '../masterdata.js';
 import { COUNCIL } from '../council.js';
-import { slotText, timeLeft } from '../project.js';
+import { slotText, timeLeft, phaseOn } from '../project.js';
 import { timeline, bindTimeline } from '../timeline.js';
 
 let query = '';
@@ -159,6 +159,7 @@ export async function render(page, ctx) {
     pitch: ['cat', 'name', 'ref', 'n', 'prop', 'appr', 'share', 'next', 'prog', 'pic', 'case'],
     resub: ['cat', 'name', 'ref', 'n', 'prop', 'fin', 'share', 'rs', 'pic', 'unfR', 'case'],
   };
+  const PHASE_OF = { pre: 'prepitch', pitch: 'pitching', resub: 'resubmit' };
   const TABS = { all: () => tr('All', 'ทั้งหมด'), pre: () => tr('Pre-pitch', 'ก่อนการนำเสนอ'), pitch: () => tr('Pitching', 'การนำเสนอ'), resub: () => tr('Re-submission', 'การส่งแก้ไข') };
   const SUBS = { all: () => tr('All', 'ทั้งหมด'), pending: () => tr('Unfinished', 'ยังไม่ครบ'), done: () => tr('Finished', 'ครบแล้ว') };
 
@@ -267,8 +268,11 @@ export async function render(page, ctx) {
   };
 
   const paint = () => {
+    // v2.22: a phase switched off in the admin console has no tab; its tab falls back to All.
+    const phaseTabs = Object.entries(TABS).filter(([k]) => k === 'all' || phaseOn(boot, PHASE_OF[k]));
+    if (!phaseTabs.some(([k]) => k === tab)) tab = 'all';
     const rows = listed();
-    $('#show', page).innerHTML = Object.entries(TABS).map(([k, l]) => `<label><input type="radio" name="show" value="${k}" ${tab === k ? 'checked' : ''}><span>${esc(l())}</span></label>`).join('');
+    $('#show', page).innerHTML = phaseTabs.map(([k, l]) => `<label><input type="radio" name="show" value="${k}" ${tab === k ? 'checked' : ''}><span>${esc(l())}</span></label>`).join('');
     syncRange(rows);
     paintPeople(rows);
     // Round codes: the Re-Submission rounds of the pitching site (admin console); codes no longer there are dropped.

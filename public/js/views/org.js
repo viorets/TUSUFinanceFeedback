@@ -88,7 +88,9 @@ function paintTabs() {
   $('#totals', page).innerHTML = `<div><dt>${tr('Pitch#1 Approved Budget:', 'งบประมาณที่อนุมัติ Pitch#1:')}</dt><dd>${money(COUNCIL[ref] ?? null)}</dd></div>
     <div><dt>${tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอรวม')}</dt><dd>${data.projects.length ? money(data.projects.reduce((t, p) => t + (+p.budget || 0), 0)) : '—'}</dd></div>
     <div><dt>${tr('Total approved budget', 'งบประมาณที่อนุมัติรวม')}</dt><dd>${money(fins.length ? fins.reduce((t, v) => t + +v, 0) : null)}</dd></div>`;
-  $('#tabs', page).innerHTML = Object.entries(TABS).map(([k, t]) => {
+  // v2.22: only the phases switched on (all three when every one is off, each then showing "Pending Phase").
+  const on = Object.keys(TABS).filter((k) => phaseOn(data, k));
+  $('#tabs', page).innerHTML = Object.entries(TABS).filter(([k]) => !on.length || on.includes(k)).map(([k, t]) => {
     const n = phaseOn(data, k) && !data.closed ? data.projects.filter((p) => UNFINISHED[k](data, p)).length : 0;
     return `<a href="#/org/${encodeURIComponent(ref)}/${k}" class="${k === tab ? 'on' : ''}">${esc(t.label())}${n ? `<span class="badge" title="${esc(tr('{n} unfinished', 'ยังไม่ครบ {n}', { n }))}">${n}</span>` : ''}</a>`;
   }).join('');
@@ -96,6 +98,8 @@ function paintTabs() {
 
 export async function switchTab(tab) {
   if (!TABS[tab]) tab = 'prepitch';
+  // A phase switched off: open the first one that is on instead (its tab is hidden).
+  if (!phaseOn(state.data, tab)) tab = Object.keys(TABS).find((k) => phaseOn(state.data, k)) || tab;
   const { page, ref } = state;
   state.tab = tab;
   paintTabs();
