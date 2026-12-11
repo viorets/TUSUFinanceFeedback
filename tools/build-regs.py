@@ -35,6 +35,8 @@ def inline(s, doc):
     """Escape, then bold / italic / code / links. Links to another .md become in-panel links."""
     s = html.escape(re.sub(r'<!--.*?-->', '', s), quote=False)
     s = re.sub(r'`([^`]+)`', r'<code>\1</code>', s)
+    # 04's red notes (normalize-regs.py RED_RATES): the PDF's red rate, after the printed one.
+    s = re.sub(r'\{red: ([^}]+)\}', r'<span class="rg-red" title="ตัวอักษรสีแดงใน PDF: อัตราตามมาตรการประหยัดของกองคลัง">\1</span>', s)
     s = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', s)
     s = re.sub(r'(?<![*\w])\*([^*\s][^*]*?)\*(?!\*)', r'<i>\1</i>', s)
 

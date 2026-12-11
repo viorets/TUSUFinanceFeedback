@@ -101,3 +101,5 @@ mark.rg-hit.rg-cur { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .rg-pic { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top)) 16px 16px; background: rgba(0, 0, 0, .9); cursor: zoom-out; touch-action: pinch-zoom; }
 .rg-pic img { max-width: min(100%, 1600px); max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); width: auto; height: auto; object-fit: contain; cursor: default; border-radius: 4px; background: #fff; }
 .rg-pic-x { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; cursor: pointer; }
+/* 04's red notes: the PDF's red rate after the printed one (tools/normalize-regs.py RED_RATES). */
+.rg-red { color: var(--red); font-weight: 600; white-space: nowrap; }
