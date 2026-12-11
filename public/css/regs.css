@@ -60,15 +60,17 @@ html.rg-lock, html.rg-lock body { overscroll-behavior: none; }
 [data-pane="sum"] .rg-table th:first-child, [data-pane="sum"] .rg-table td:first-child { min-width: 8.5em; }
 [data-pane="sum"] .rg-table td + td, [data-pane="sum"] .rg-table th + th { min-width: 11em; }
 
-/* Regulation mode: laid out like the printed PDFs (TH Sarabun, centred title and section heads, bold ข้อ numbers,
-   justified text). */
-.rg-doc { font-family: var(--rg-font, "TH Sarabun New"), "TH Sarabun New", "Sarabun", serif; font-size: 1.35em; line-height: 1.5; text-align: justify; padding-bottom: 2em; border-bottom: 1px solid var(--sep); margin-bottom: 1.5em; }
+/* Regulation mode uses TH Sarabun with centred titles and numbered paragraphs. */
+.rg-doc { font-family: var(--rg-font, "TH Sarabun New"), "TH Sarabun New", "Sarabun", serif; font-size: 1.35em; line-height: 1.5; text-align: start; padding-bottom: 2em; border-bottom: 1px solid var(--sep); margin-bottom: 1.5em; }
 .rg-doc .rg-table table { font-size: 1em; }
 .rg-doctitle { font-size: 1.25em; text-align: center; margin: 1em 0 .3em; color: var(--text); }
 .rg-doc h2 { text-align: center; font-size: 1.1em; color: var(--text); }
 .rg-doc h3 { font-size: 1em; }
+.rg-doc hr { width: 7em; border: 0; border-top: 1px solid var(--sep); margin: .7em auto; }
 .rg-doc li { padding-left: .2em; }
+.rg-doc p.rg-clause { margin-inline-start: calc(var(--rg-level) * .8em); padding-inline-start: 1.2em; text-indent: -1.2em; }
 .rg-no { font-weight: 700; }
+.rg-clause .rg-no { white-space: nowrap; }
 .rg-tag { text-align: center; margin: 0 0 1em; }
 .rg-guide .rg-tag { color: #9a5b00; font-size: .8em; font-family: var(--font); }
 
