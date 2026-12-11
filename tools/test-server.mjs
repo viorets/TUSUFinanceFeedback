@@ -1,0 +1,131 @@
+// Server rule checks (v2.22): node tools/test-server.mjs
+// Loads apps-script/Code.gs into a sandbox (no Google services) and checks pure rules through its functions.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const code = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+function load(required = {}) {
+  const g = vm.createContext({ console });
+  vm.runInContext(code, g);
+  g.required_ = () => Object.assign({}, vm.runInContext('QUESTIONS', g), required);
+  return g;
+}
+let n = 0;
+function test(name, fn) { fn(); n++; console.log('ok', name); }
+
+test('Pitching summary rule: section 2 alone counts', () => {
+  const g = load({ 'pitch.summary': true, 'pitch.finalBudget': false });
+  assert.equal(g.pitchDone_({ 'Summary': '', 'Discretion Adjustment': 'cut food' }), true);
+  assert.equal(g.pitchDone_({ 'Summary': ' ', 'Discretion Adjustment': '' }), false);
+});
+
+test('Pre-pitch done: note (either section) by default, Mark as done when required', () => {
+  const g = load();
+  assert.equal(g.preDone_(undefined), false);
+  assert.equal(g.preDone_({ 'Feedback Note': '', 'Discretion Adjustment': 'x' }), true);
+  const f = load({ 'pre.finished': true });
+  assert.equal(f.preDone_({ 'Feedback Note': 'x' }), false);
+  assert.equal(f.preDone_({ 'Feedback Note': 'x', 'Finished At': new Date() }), true);
+  const off = load({ 'pre.note': false });
+  assert.equal(off.preDone_({}), true);
+});
+
+// A fake Sheet: one stored row per tab; saveRow_ keeps exactly the columns a real write would (missing key = blank cell).
+function withSheet(stored) {
+  const g = load();
+  const saved = {}; const log = [];
+  Object.assign(g, {
+    need_() {}, open_() {}, phaseOn_() {}, fresh_() {}, stillOpen_() {}, bump_() {}, demoRow_: () => null,
+    project_: (ref) => ({ ref, org: 'RS-ACA-01', name: 'P' }), file_: (f) => f || null,
+    tab_: (name) => ({ name, appendRow: (r) => log.push(r) }),
+    rowOf_: (sh) => (stored[sh.name] ? 2 : 0), rowAt_: (sh) => stored[sh.name],
+    saveRow_: (sh, cols, row) => { saved[sh.name] = Object.fromEntries(cols.map((c) => [c, row[c] ?? ''])); },
+  });
+  return { g, saved, log };
+}
+const user = { email: 'a@x' };
+
+test('An old page (no disc) keeps stored section 2; a new page logs it', () => {
+  const { g, saved, log } = withSheet({ PrePitch: { 'Feedback Note': 'a', 'Discretion Adjustment': 'keep me', 'Finished At': 'T', 'Finished By': 'b@x' } });
+  g.savePrePitch_({ ref: 'R1', data: { note: 'a changed' } }, user);
+  assert.equal(saved.PrePitch['Discretion Adjustment'], 'keep me');
+  assert.equal(saved.PrePitch['Finished At'], 'T');
+  g.savePrePitch_({ ref: 'R1', data: { note: 'a', disc: 'new' } }, user);
+  assert.equal(saved.PrePitch['Discretion Adjustment'], 'new');
+  assert.ok(log.some((r) => r[4] === 'Discretion Adjustment' && r[6] === 'new'));
+});
+
+test('Pitching save and Mark as finished keep section 2', () => {
+  const { g, saved } = withSheet({ Pitching: { 'Summary': 's', 'Discretion Adjustment': 'keep me', 'Final Approved Budget': 1 } });
+  g.savePitching_({ ref: 'R1', data: { summary: 's2' } }, user);
+  assert.equal(saved.Pitching['Discretion Adjustment'], 'keep me');
+  g.setFinished_({ ref: 'R1', finished: true }, user);
+  assert.equal(saved.Pitching['Discretion Adjustment'], 'keep me');
+});
+
+test('Re-submission: Not Approved needs 1. or 2.; old page keeps 2.; Approved clears both', () => {
+  const { g, saved } = withSheet({ Resubmission: { 'Decision': 'Not Approved', 'Feedback': 'f', 'Discretion Adjustment': 'keep me' } });
+  g.resubLog_ = () => {};
+  g.saveResubmit_({ ref: 'R1', decision: 'Not Approved', feedback: 'f2' }, user);
+  assert.equal(saved.Resubmission['Discretion Adjustment'], 'keep me');
+  g.saveResubmit_({ ref: 'R1', decision: 'Not Approved', feedback: '', disc: 'only 2' }, user);
+  assert.equal(saved.Resubmission['Feedback'], '');
+  assert.throws(() => g.saveResubmit_({ ref: 'R1', decision: 'Not Approved', feedback: ' ', disc: '' }, user));
+  g.saveResubmit_({ ref: 'R1', decision: 'Approved' }, user);
+  assert.equal(saved.Resubmission['Discretion Adjustment'], '');
+});
+
+test('Carry notes: append with a blank line, replace, empty source side kept, capped', () => {
+  const run = (mode, pre, pit) => {
+    const { g, saved, log } = withSheet({ PrePitch: pre, Pitching: pit });
+    g.carryNotesToPitching_({ org: 'RS-ACA-01', ref: 'R1', mode }, user);
+    return { row: saved.Pitching, log };
+  };
+  const pre = { 'Feedback Note': 'P1', 'Discretion Adjustment': 'P2' };
+  const a = run('append', pre, { 'Summary': 'S1', 'Discretion Adjustment': '', 'Final Approved Budget': 500 });
+  assert.equal(a.row['Summary'], 'S1\n\nP1');
+  assert.equal(a.row['Discretion Adjustment'], 'P2');
+  assert.equal(a.row['Final Approved Budget'], 500);
+  const r = run('replace', { 'Feedback Note': 'P1', 'Discretion Adjustment': '' }, { 'Summary': 'S1', 'Discretion Adjustment': 'S2' });
+  assert.equal(r.row['Summary'], 'P1');
+  assert.equal(r.row['Discretion Adjustment'], 'S2');
+  const big = run('append', { 'Feedback Note': 'x'.repeat(15000) }, { 'Summary': 'y'.repeat(15000) });
+  assert.equal(big.row['Summary'].length, 20000);
+  const { g } = withSheet({ PrePitch: {}, Pitching: {} });
+  assert.throws(() => g.carryNotesToPitching_({ org: 'RS-ACA-01', ref: 'R1', mode: 'append' }, user), /No saved Pre-pitch note/);
+  assert.throws(() => g.carryNotesToPitching_({ org: 'RS-ACA-01', ref: 'R1', mode: 'merge' }, user), /Bad mode/);
+});
+
+test('Mark as done (Pre-pitch) / finished (Pitching): refused while a required answer is missing', () => {
+  const { g, saved, log } = withSheet({ PrePitch: { 'Feedback Note': '', 'Discretion Adjustment': '' } });
+  assert.throws(() => g.setPreFinished_({ ref: 'R1', finished: true }, user), /required/);
+  const ok = withSheet({ PrePitch: { 'Feedback Note': '', 'Discretion Adjustment': 'd', 'Approved Budget': 9 } });
+  ok.g.setPreFinished_({ ref: 'R1', finished: true }, user);
+  assert.ok(ok.saved.PrePitch['Finished At'].getTime());
+  assert.equal(ok.saved.PrePitch['Discretion Adjustment'], 'd');
+  assert.equal(ok.saved.PrePitch['Approved Budget'], 9);
+  assert.equal(JSON.stringify(ok.log.at(-1).slice(4)), '["Finished","","Yes"]');
+  ok.g.setPreFinished_({ ref: 'R1', finished: false }, user); // undo never needs answers
+  const p = withSheet({ Pitching: { 'Summary': 's' } }); // final budget is required by default
+  assert.throws(() => p.g.setFinished_({ ref: 'R1', finished: true }, user), /required/);
+  void saved; void log;
+});
+
+test('Export note columns: merged with n blank lines (empty side skipped) or two columns', () => {
+  const g = load();
+  const j = (o) => JSON.stringify(o);
+  assert.equal(j(g.noteCols_(1, 'Note', 'A', 'B')), j({ Note: 'A\n\nB' }));
+  assert.equal(j(g.noteCols_(2, 'Note', 'A', 'B')), j({ Note: 'A\n\n\nB' }));
+  assert.equal(j(g.noteCols_(0, 'Note', 'A', 'B')), j({ Note: 'A\nB' }));
+  assert.equal(j(g.noteCols_(1, 'Note', '', 'B')), j({ Note: 'B' }));
+  assert.equal(j(g.noteCols_(false, 'Note', 'A', '')), j({ 'Regulations Related': 'A', 'Discretion Adjustment': '' }));
+  assert.equal(j(g.noteCols_(false, 'Committee feedback', 'A', 'B', 'Committee feedback – ')),
+    j({ 'Committee feedback – Regulations Related': 'A', 'Committee feedback – Discretion Adjustment': 'B' }));
+  assert.equal(g.mergeOf_(undefined), 1);
+  assert.equal(g.mergeOf_(false), false);
+  assert.equal(g.mergeOf_('99'), 10);
+  assert.equal(g.mergeOf_(-3), 0);
+});
+
+console.log(n, 'passed');

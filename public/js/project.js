@@ -1,7 +1,7 @@
 // Pieces shared by the three detail tabs: the project card top, the read-only calendar, file links, the pitching
 // slot and the progress banner (unfinished projects + the "unfinished only" filter).
 import { tr, locale } from './i18n.js';
-import { esc, icon, num2, moneyOr, dateTimeFmt } from './ui.js';
+import { esc, icon, num2, moneyOr, dateTimeFmt, toast } from './ui.js';
 import { downloadUrl, viewUrl, previewUrl, fileId } from './api.js';
 import { renameBtn } from './rename.js';
 
@@ -175,7 +175,10 @@ export const projNo = (ref) => Number(String(ref).match(/-P(\d+)$/)?.[1]) || '';
 // Feedback questions the Owner can mark Required / Not required (Control tab). d.required (from the org call)
 // holds the Owner's choices; a question not in it keeps its default. Keep in step with QUESTIONS in Code.gs.
 export const QUESTIONS = [
-  { id: 'pitch.summary', tab: 'pitching', req: false, label: () => tr('Summary', 'สรุป') },
+  // v2.22: Pre-pitch is tracked: its note (1. or 2. filled) and "Mark as done"
+  { id: 'pre.note', tab: 'prepitch', req: true, label: () => tr('Note (1. or 2.)', 'บันทึก (ข้อ 1. หรือ 2.)') },
+  { id: 'pre.finished', tab: 'prepitch', req: false, label: () => tr('Project marked done', 'ทำเครื่องหมายโครงการว่าเสร็จแล้ว') },
+  { id: 'pitch.summary', tab: 'pitching', req: false, label: () => tr('Summary (1. or 2.)', 'สรุป (ข้อ 1. หรือ 2.)') },
   { id: 'pitch.finalBudget', tab: 'pitching', req: true, label: () => tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย') },
   { id: 'pitch.noted', tab: 'pitching', req: false, label: () => tr('Noted documents', 'เอกสารบันทึก') },
   // v2.21: "Mark as finished" on the card, and on the organization's Correct Excel box (counts for each of its projects)
@@ -242,21 +245,25 @@ export function timeLeft(s, now = Date.now()) {
 // Under every upload button (v2.9): the size limit and the file types the slot takes.
 export const capNote = (types) => `<small class="muted cap">${esc(tr('Max 12 MB · {types}', 'ไม่เกิน 12 MB · {types}', { types }))}</small>`;
 
-// What "unfinished" means on each tab: a required question unanswered. Pre-pitch: decided by the server (Code.gs finished_).
+// What "unfinished" means on each tab: a required question unanswered (Code.gs preDone_ / pitchDone_ / resubDone_).
+// v2.22: a two-section note counts when either section has text.
+const noted = (x) => !!(String(x?.note ?? x?.summary ?? '').trim() || String(x?.disc || '').trim());
 // Required answers of a Pitching card still empty (what "Mark as finished" waits for).
 export const MISSING = (d, p) => {
   const x = d.pitch[p.ref] || {};
-  return (isReq(d, 'pitch.summary') && !String(x.summary || '').trim()) || (isReq(d, 'pitch.finalBudget') && x.finalBudget == null)
+  return (isReq(d, 'pitch.summary') && !noted(x)) || (isReq(d, 'pitch.finalBudget') && x.finalBudget == null)
     || (isReq(d, 'pitch.noted') && !(x.noted || []).length);
 };
+// Required answers of a Pre-pitch card still empty (what "Mark as done" waits for).
+export const PRE_MISSING = (d, p) => isReq(d, 'pre.note') && !noted(d.pre?.[p.ref]);
 export const UNFINISHED = {
-  prepitch: () => false, // Pre-pitch is for self-noting: not tracked (v2.2)
+  prepitch: (d, p) => PRE_MISSING(d, p) || (isReq(d, 'pre.finished') && !d.pre?.[p.ref]?.finished),
   pitching: (d, p) => MISSING(d, p) || (isReq(d, 'pitch.finished') && !d.pitch[p.ref]?.finished)
     || (isReq(d, 'pitch.excelFinished') && !d.orgPitch?.finished),
   resubmit: (d, p) => isReq(d, 'resub.decision') && !d.resub?.[p.ref]?.decision,
 };
 const DONE = {
-  prepitch: () => tr('All approvals finished', 'อนุมัติครบทุกโครงการ'),
+  prepitch: () => tr('Every project has its required notes', 'ทุกโครงการมีบันทึกที่จำเป็นครบแล้ว'),
   pitching: () => tr('Every project has its required answers', 'ทุกโครงการตอบคำถามที่จำเป็นครบแล้ว'),
   resubmit: () => tr('Every project has a decision', 'ทุกโครงการตัดสินแล้ว'),
 };
@@ -297,18 +304,21 @@ const multi = (s) => (s ? esc(s).replace(/\n/g, '<br>') : '—');
 const kvRow = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
 const has = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length);
 // A project's Pre-pitch answers (d.pre[ref]).
-export const preRows = (x = {}) => [
+export const preRows = (x = {}, nameOf = (e) => e) => [
   kvRow(tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ'), esc(moneyOr(x.approvedBudget))),
   kvRow(tr('Approved project .docx?', 'อนุมัติไฟล์โครงการ .docx?'), `${esc(yesNo(x.docxOk))} ${fileChip(x.docxFile)}`),
   kvRow(tr('Approved project PDF?', 'อนุมัติไฟล์โครงการ PDF?'), `${esc(yesNo(x.pdfOk))} ${fileChip(x.pdfFile)}`),
-  kvRow(tr('Note', 'บันทึก'), multi(x.note)),
+  kvRow(`${tr('Note', 'บันทึก')} · ${SEC1()}`, multi(x.note)),
+  kvRow(`${tr('Note', 'บันทึก')} · ${SEC2()}`, multi(x.disc)),
   kvRow(tr('Documents', 'เอกสาร'), (x.docs || []).map((f) => fileChip(f)).join(' ') || '—'),
+  ...(x.finished ? [kvRow(tr('Done', 'เสร็จแล้ว'), esc(tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(x.finished.at), who: nameOf(x.finished.by) })))] : []),
 ].join('');
 // The organization's budget-form feedback (d.orgPre).
 export const orgPreRows = (x = {}) => kvRow(tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ'), `${multi(x.note)} ${fileChip(x.file)}`);
 // A project's Pitching answers (d.pitch[ref]).
 export const pitchRows = (x = {}, nameOf = (e) => e) => [
-  kvRow(tr('Summary', 'สรุป'), multi(x.summary)),
+  kvRow(`${tr('Summary', 'สรุป')} · ${SEC1()}`, multi(x.summary)),
+  kvRow(`${tr('Summary', 'สรุป')} · ${SEC2()}`, multi(x.disc)),
   kvRow(tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย'), esc(moneyOr(x.finalBudget))),
   kvRow(tr('Noted documents', 'เอกสารบันทึก'), (x.noted || []).map((f) => fileChip(f)).join(' ') || '—'),
   ...(x.finished ? [kvRow(tr('Finished', 'เสร็จสิ้น'), esc(tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(x.finished.at), who: nameOf(x.finished.by) })))] : []),
@@ -316,7 +326,29 @@ export const pitchRows = (x = {}, nameOf = (e) => e) => [
 // The organization's Correct Excel file (d.orgPitch).
 export const orgPitchRows = (x = {}) => kvRow(tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข'), fileChip(x.file) || '—');
 // Whether anything was saved: the panel shows a part only when it has data.
-export const hasPre = (x) => !!x && ['approvedBudget', 'docxOk', 'pdfOk', 'note', 'docs', 'docxFile', 'pdfFile'].some((k) => has(x[k]?.id ?? x[k]));
+export const hasPre = (x) => !!x && ['approvedBudget', 'docxOk', 'pdfOk', 'note', 'disc', 'docs', 'docxFile', 'pdfFile'].some((k) => has(x[k]?.id ?? x[k])) || !!x.finished;
 export const hasOrgPre = (x) => !!x && (has(x.note) || !!x.file?.id);
-export const hasPitch = (x) => !!x && (has(x.summary) || has(x.finalBudget) || has(x.noted) || !!x.finished);
+export const hasPitch = (x) => !!x && (has(x.summary) || has(x.disc) || has(x.finalBudget) || has(x.noted) || !!x.finished);
 export const hasOrgPitch = (x) => !!x?.file?.id;
+
+/* ---------- two-section notes (v2.22) ---------- */
+// Pre-pitch Note, Pitching Summary and Re-submission feedback: 1. Regulations Related (stored where the single note was,
+// so earlier notes read as section 1) and 2. Discretion Adjustment. Each shows an example that can be copied.
+export const SEC1 = () => tr('1. Regulations Related', '1. ระเบียบที่เกี่ยวข้อง');
+export const SEC2 = () => tr('2. Discretion Adjustment', '2. ปรับตามดุลยพินิจ');
+const EXAMPLES = ['1. รายการงบประมาณที่ … ค่าอาหารเห็นควรปรับลดมื้อละ 50 ตามมติที่ 6 พฤศจิกายน 2569', '1. รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
+// keys = the two textareas' data-k values; values = their text; max = each one's limit; dis = 'disabled' or ''.
+export function noteSections([k1, k2], [v1, v2], max, dis = '') {
+  const hints = [tr('The regulation the budget does not follow. Example:', 'ระเบียบที่งบประมาณขององค์กรไม่เป็นไปตาม ตัวอย่าง:'),
+    tr('Your own judgement. Example:', 'ความเห็นตามดุลยพินิจของผู้พิจารณา ตัวอย่าง:')];
+  return [[k1, v1, SEC1()], [k2, v2, SEC2()]].map(([k, v, label], i) => `<div class="note-sec"><b class="note-k">${esc(label)}</b>
+    <small class="muted note-ex">${esc(hints[i])} <q>${esc(EXAMPLES[i])}</q><button type="button" class="btn plain note-copy" data-copy="${i}">${tr('Copy', 'คัดลอก')}</button></small>
+    <textarea data-k="${k}" maxlength="${max}" aria-label="${esc(label)}" ${dis}>${esc(v || '')}</textarea></div>`).join('');
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copy]');
+  if (!b) return;
+  try { await navigator.clipboard.writeText(EXAMPLES[Number(b.dataset.copy)]); toast(tr('Example copied', 'คัดลอกตัวอย่างแล้ว')); } catch { toast(tr('Couldn’t copy — select the text instead', 'คัดลอกไม่สำเร็จ — เลือกข้อความแทน')); }
+});
+// Top of Pre-pitch and Pitching (v2.22): marked files are not sent to the organizations, so marking is optional.
+export const caution = () => `<div class="notice orange" role="note">${icon('alert', 18)}<span class="grow">${tr('Files are not sent to organizations (ชุมนุม). Marking documents is optional.', 'ระบบจะไม่ส่งไฟล์ให้ชุมนุม การมาร์กเอกสารจึงไม่บังคับ')}</span></div>`;

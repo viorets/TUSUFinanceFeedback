@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.21.1';
+const CODE_VERSION = 'v2.22';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -97,17 +97,18 @@ const TABS = {
   Users: ['Email', 'Role', 'Org Refs', 'Updated At', 'Updated By', 'Name', 'Email 2'],
   PrePitch: ['Project Ref', 'Org Ref', 'Project Name', 'Approved Budget', 'Docx Approved', 'Docx Feedback File',
     'PDF Approved', 'PDF Feedback File', 'Feedback Note', 'Updated At', 'Updated By',
-    'Docx Feedback File JSON', 'PDF Feedback File JSON', 'Documents', 'Documents JSON'],
+    'Docx Feedback File JSON', 'PDF Feedback File JSON', 'Documents', 'Documents JSON',
+    'Discretion Adjustment', 'Finished At', 'Finished By'], // v2.22: note section 2; "Mark as done" (setPreFinished_)
   PrePitch_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
   Pitching: ['Project Ref', 'Org Ref', 'Project Name', 'Summary', 'Final Approved Budget', 'Noted Documents',
     'Updated At', 'Updated By', 'Correct Excel File', 'Noted Documents JSON', 'Correct Excel File JSON',
-    'Finished At', 'Finished By'], // Finished (v2.16): "Mark as finished" on the card (setFinished_)
+    'Finished At', 'Finished By', 'Discretion Adjustment'], // Finished (v2.16): "Mark as finished" on the card (setFinished_)
   Pitching_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
   OrgPrePitch: ['Org Ref', 'Feedback Note', 'Budget Form Feedback File', 'Updated At', 'Updated By', 'Budget Form Feedback File JSON'],
   OrgPitching: ['Org Ref', 'Correct Excel File', 'Updated At', 'Updated By', 'Correct Excel File JSON',
     'Finished At', 'Finished By'], // Finished (v2.21): "Mark as finished" on the Correct Excel box (setOrgFinished_)
   Export_Log: ['Logged At', 'By', 'Parts', 'Format'],
-  Resubmission: ['Project Ref', 'Org Ref', 'Project Name', 'Decision', 'Updated At', 'Updated By', 'Feedback'], // Feedback (v2.10): required for Not Approved
+  Resubmission: ['Project Ref', 'Org Ref', 'Project Name', 'Decision', 'Updated At', 'Updated By', 'Feedback', 'Discretion Adjustment'], // Feedback (v2.10): Not Approved needs it or section 2 (v2.22)
   Resubmission_Log: ['Logged At', 'By', 'Project Ref', 'Org Ref', 'Field', 'Old', 'New'],
   Settings: ['Key', 'Value', 'Updated At', 'Updated By'],
   OrgStatus: ['Org Ref', 'Status', 'Updated At', 'Updated By'],
@@ -116,8 +117,9 @@ const TABS = {
 };
 // Feedback questions the Owner can mark Required / Not required, with their defaults (= the rules before v2).
 // Keep in step with QUESTIONS in public/js/project.js.
-// Pre-pitch is for self-noting since v2.2: nothing there is required or tracked.
+// v2.22: Pre-pitch is tracked again: its note (section 1 or 2) and "Mark as done".
 const QUESTIONS = {
+  'pre.note': true, 'pre.finished': false,
   'pitch.summary': false, 'pitch.finalBudget': true, 'pitch.noted': false, 'resub.decision': true,
   // v2.21: the project marked finished; the organization's Correct Excel file marked finished (counts for each project)
   'pitch.finished': false, 'pitch.excelFinished': false,
@@ -126,9 +128,9 @@ const QUESTIONS = {
 const FILE_COLS = ['Docx Feedback File', 'PDF Feedback File', 'Noted Documents', 'Correct Excel File', 'Budget Form Feedback File', 'Documents'];
 const TWIN = ' JSON'; // hidden text twin of a file column (see Speed above)
 // Pre-pitch fields that are logged.
-const PRE_FIELDS = ['Approved Budget', 'Docx Approved', 'Docx Feedback File', 'PDF Approved', 'PDF Feedback File', 'Feedback Note', 'Documents'];
+const PRE_FIELDS = ['Approved Budget', 'Docx Approved', 'Docx Feedback File', 'PDF Approved', 'PDF Feedback File', 'Feedback Note', 'Discretion Adjustment', 'Documents'];
 // Pitching fields that are logged (v2.7).
-const PITCH_FIELDS = ['Summary', 'Final Approved Budget', 'Noted Documents']; // Correct Excel file: per organization (v2.9)
+const PITCH_FIELDS = ['Summary', 'Discretion Adjustment', 'Final Approved Budget', 'Noted Documents']; // Correct Excel file: per organization (v2.9)
 // Budget-form feedback (Pre-pitch, one per organization): sheet column -> log field name.
 const FORM_FIELDS = { 'Feedback Note': 'Budget form note', 'Budget Form Feedback File': 'Budget form file' };
 
@@ -149,6 +151,7 @@ const ACTIONS = {
   saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, renameFile: renameFile_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
   presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
+  carryNotesToPitching: carryNotesToPitching_, setPreFinished: setPreFinished_,
 };
 
 function doPost(e) {
@@ -202,7 +205,7 @@ function boot_(req, user) {
     const pre = byKey_(feedbackRows_('PrePitch'), 'Project Ref');
     const org = function (ref) {
       return orgs[ref] || (orgs[ref] = { count: 0, pending: 0, at: '', people: [], proposed: 0, approved: null, est: 0, pp: 0, rp: 0, ok: 0, fin: null,
-        ver: null, vers: [], rs: 0, rounds: [], slots: [] });
+        ver: null, vers: [], rs: 0, rounds: [], slots: [], pr: 0 });
     };
     s.orgs.forEach(function (o) {
       const x = org(o['Org Ref']);
@@ -225,7 +228,9 @@ function boot_(req, user) {
       const x = org(p['Org Ref']); const ref = p['Project Ref'];
       const pendP = ph.pitching && !pitchDone_(pitch[ref], xlRows[p['Org Ref']]);
       const pendR = ph.resubmit && !resubDone_(resub[ref]);
-      if (pendP || pendR) x.pending++;
+      const pendPre = ph.prepitch && !preDone_(pre[ref]); // v2.22: pr = projects unfinished on Pre-pitch
+      if (pendP || pendR || pendPre) x.pending++;
+      if (pendPre) x.pr++;
       if (pendP) x.pp++;
       if (pendR) x.rp++;
       const prop = num_(p['Budget']) || 0;
@@ -414,6 +419,8 @@ function savePrePitch_(req, user) {
   const old = (at && rowAt_(sh, at)) || demoRow_('PrePitch', p.ref) || {};
   const now = new Date();
   const row = {
+    'Discretion Adjustment': keep_(d.disc, old['Discretion Adjustment'], 5000),
+    'Finished At': old['Finished At'] || '', 'Finished By': old['Finished By'] || '',
     'Project Ref': p.ref, 'Org Ref': p.org, 'Project Name': p.name,
     'Approved Budget': money_(d.approvedBudget),
     'Docx Approved': docxOk, 'Docx Feedback File': docxOk === 'No' ? one_(file_(d.docxFile, p.org, 'docx')) : [],
@@ -484,6 +491,7 @@ function savePitching_(req, user) {
   const at = rowOf_(sh, p.ref);
   const old = (at && rowAt_(sh, at)) || demoRow_('Pitching', p.ref) || {};
   row['Finished At'] = old['Finished At'] || ''; row['Finished By'] = old['Finished By'] || '';
+  row['Discretion Adjustment'] = keep_(d.disc, old['Discretion Adjustment'], 20000);
   const log = PITCH_FIELDS.filter(function (k) { return logText_(old[k]) !== logText_(row[k]); })
     .map(function (k) { return [row['Updated At'], user.email, p.ref, p.org, k, cell_(logText_(old[k])), cell_(logText_(row[k]))]; });
   if (!log.length) return { pitch: pitchOut_(old), changed: 0 };
@@ -583,6 +591,29 @@ function carryToPitching_(req, user) {
   return Object.assign({ file: file, slot: slot }, saveMarked_({ org: p.org, slot: slot, file: file }, user));
 }
 
+// Carry notes to Pitching (v2.22): the saved Pre-pitch note's sections 1 / 2 go into the Pitching Summary's sections
+// 1 / 2, read from the Sheet (never from the page). mode 'append' adds after a blank line, 'replace' overwrites; an
+// empty Pre-pitch section leaves its Pitching section as it is. Saved through savePitching_ (logged, same checks).
+function carryNotesToPitching_(req, user) {
+  need_(user, 'Staff');
+  if (req.mode !== 'append' && req.mode !== 'replace') throw new Error('Bad mode');
+  const p = project_(req.ref);
+  if (p.org !== String(req.org || '')) throw new Error('Bad project');
+  open_(p.org);
+  phaseOn_('pitching');
+  const psh = tab_('PrePitch'); const pat = rowOf_(psh, p.ref);
+  const pre = preOut_((pat && rowAt_(psh, pat)) || {});
+  if (!noted_(pre.note, pre.disc)) throw new Error('No saved Pre-pitch note to carry on');
+  const sh = tab_('Pitching'); const at = rowOf_(sh, p.ref);
+  const was = pitchOut_((at && rowAt_(sh, at)) || demoRow_('Pitching', p.ref) || {});
+  const join = function (old, add) {
+    if (!String(add).trim()) return old;
+    return text_(req.mode === 'append' && String(old).trim() ? old + '\n\n' + add : add, 20000);
+  };
+  return savePitching_({ ref: p.ref, data: { summary: join(was.summary, pre.note), disc: join(was.disc, pre.disc),
+    finalBudget: was.finalBudget, noted: was.noted } }, user);
+}
+
 // "Mark as finished" on a Pitching card (v2.16): the staff confirm the project is finished; finished = false undoes it.
 // The card's answers and its Updated At stay as they are; the change is logged in Pitching_Log.
 function setFinished_(req, user) {
@@ -597,17 +628,44 @@ function setFinished_(req, user) {
   const was = old['Finished At'] ? 'Yes' : '';
   const is = req.finished === true ? 'Yes' : '';
   if (was === is) return { pitch: pitchOut_(old), changed: 0 };
+  if (is && pitchMissing_(old)) throw new Error('Save the required answers first'); // v2.22: the page checks too
   const row = {
     'Project Ref': p.ref, 'Org Ref': p.org, 'Project Name': p.name, 'Summary': old['Summary'] || '',
     'Final Approved Budget': old['Final Approved Budget'] == null ? '' : old['Final Approved Budget'], 'Noted Documents': files_(old['Noted Documents']),
     'Updated At': old['Updated At'] || '', 'Updated By': old['Updated By'] || '', 'Correct Excel File': [],
-    'Finished At': is ? now : '', 'Finished By': is ? user.email : '',
+    'Finished At': is ? now : '', 'Finished By': is ? user.email : '', 'Discretion Adjustment': old['Discretion Adjustment'] || '',
   };
   stillOpen_(p.org);
   saveRow_(sh, TABS.Pitching, row, at);
   tab_('Pitching_Log').appendRow([now, user.email, p.ref, p.org, 'Finished', was, is]);
   bump_('Pitching', 'Pitching_Log');
   return { pitch: pitchOut_(row), changed: 1 };
+}
+
+// "Mark as done" on a Pre-pitch card (v2.22), as setFinished_ for Pitching: logged in PrePitch_Log.
+function setPreFinished_(req, user) {
+  need_(user, 'Staff');
+  const p = project_(req.ref);
+  open_(p.org);
+  phaseOn_('prepitch');
+  const sh = tab_('PrePitch');
+  const at = rowOf_(sh, p.ref);
+  const old = (at && rowAt_(sh, at)) || demoRow_('PrePitch', p.ref) || {};
+  const now = new Date();
+  const was = old['Finished At'] ? 'Yes' : '';
+  const is = req.finished === true ? 'Yes' : '';
+  if (was === is) return { pre: preOut_(old), changed: 0 };
+  if (is && preMissing_(old)) throw new Error('Save the required answers first');
+  const row = Object.assign({}, old, {
+    'Project Ref': p.ref, 'Org Ref': p.org, 'Project Name': p.name,
+    'Docx Feedback File': files_(old['Docx Feedback File']), 'PDF Feedback File': files_(old['PDF Feedback File']), 'Documents': files_(old['Documents']),
+    'Finished At': is ? now : '', 'Finished By': is ? user.email : '',
+  });
+  stillOpen_(p.org);
+  saveRow_(sh, TABS.PrePitch, row, at);
+  tab_('PrePitch_Log').appendRow([now, user.email, p.ref, p.org, 'Finished', was, is]);
+  bump_('PrePitch', 'PrePitch_Log');
+  return { pre: preOut_(row), changed: 1 };
 }
 
 // Correct Excel file (Pitching, v2.9): one per organization. A change is logged in Pitching_Log with an empty
@@ -668,21 +726,25 @@ function saveResubmit_(req, user) {
   const decision = String(req.decision || '');
   if (decision && decision !== 'Approved' && decision !== 'Not Approved') throw new Error('Decision must be Approved or Not Approved');
   const now = new Date();
-  // v2.10: Not Approved needs written feedback; any other decision clears it.
-  const feedback = decision === 'Not Approved' ? text_(req.feedback, 2000).trim() : '';
-  if (decision === 'Not Approved' && !feedback) throw new Error('Write feedback for a Not Approved project');
-  const row = { 'Project Ref': p.ref, 'Org Ref': p.org, 'Project Name': p.name, 'Decision': decision, 'Updated At': now, 'Updated By': user.email, 'Feedback': feedback };
   const sh = tab_('Resubmission');
   const at = rowOf_(sh, p.ref);
   const was = at ? rowAt_(sh, at) : null;
   const old = was ? String(was['Decision'] || '') : '';
   const oldFb = was ? String(was['Feedback'] || '') : '';
-  if (old !== decision || oldFb !== feedback) fresh_(was, req.base);
+  const oldDisc = was ? String(was['Discretion Adjustment'] || '') : '';
+  // v2.10: Not Approved needs written feedback; any other decision clears it. v2.22: section 1 or 2 is enough.
+  const no = decision === 'Not Approved';
+  const feedback = no ? text_(req.feedback, 2000).trim() : '';
+  const disc = no ? keep_(req.disc, oldDisc, 2000).trim() : '';
+  if (no && !feedback && !disc) throw new Error('Write feedback for a Not Approved project');
+  const row = { 'Project Ref': p.ref, 'Org Ref': p.org, 'Project Name': p.name, 'Decision': decision, 'Updated At': now, 'Updated By': user.email, 'Feedback': feedback, 'Discretion Adjustment': disc };
+  if (old !== decision || oldFb !== feedback || oldDisc !== disc) fresh_(was, req.base);
   stillOpen_(p.org);
   saveRow_(sh, TABS.Resubmission, row, at);
   const changes = [];
   if (old !== decision) changes.push([now, user.email, p.ref, p.org, 'Decision', old, decision]);
   if (oldFb !== feedback) changes.push([now, user.email, p.ref, p.org, 'Feedback', cell_(oldFb), cell_(feedback)]);
+  if (oldDisc !== disc) changes.push([now, user.email, p.ref, p.org, 'Discretion Adjustment', cell_(oldDisc), cell_(disc)]);
   if (changes.length) resubLog_(changes);
   bump_('Resubmission', 'Resubmission_Log');
   return { resub: resubOut_(row) };
@@ -693,7 +755,7 @@ function resubRows_() { return tabRows_('Resubmission'); }
 // Settings rows (allocated budget, required questions, phases, extra tab).
 function settings_() { return tabRows_('Settings'); }
 
-function resubOut_(r) { return { decision: r['Decision'] || '', feedback: String(r['Feedback'] || ''), at: iso_(r['Updated At']), by: r['Updated By'] || '' }; }
+function resubOut_(r) { return { decision: r['Decision'] || '', feedback: String(r['Feedback'] || ''), disc: String(r['Discretion Adjustment'] || ''), at: iso_(r['Updated At']), by: r['Updated By'] || '' }; }
 
 /* ---------- dashboard ---------- */
 
@@ -1158,12 +1220,25 @@ function saveExternalLink_(req, user) {
   return { link: externalLink_() };
 }
 
+// v2.22 export options: merge = false (sections 1 / 2 in two columns) or the blank lines between them in one cell (a
+// page from before v2.22 sends nothing: 1); docs = true adds the phase sheets' file-link columns.
+function mergeOf_(v) { return v === false ? false : v == null ? 1 : Math.max(0, Math.min(10, Math.floor(Number(v)) || 0)); }
+function noteCols_(merge, name, a, b, prefix) {
+  const o = {};
+  if (merge === false) { o[(prefix || '') + 'Regulations Related'] = a; o[(prefix || '') + 'Discretion Adjustment'] = b; }
+  else o[name] = [a, b].filter(function (t) { return String(t).trim(); }).join(new Array(merge + 2).join('\n'));
+  return o;
+}
+const DOC_COLS = ['Docx Feedback File', 'PDF Feedback File', 'Documents', 'Noted DOCX', 'Noted PDF', 'Correct Excel File'];
+const dropDocs_ = function (row, docs) { if (!docs) DOC_COLS.forEach(function (k) { delete row[k]; }); return row; };
+
 // Export (admin console): organizations always, plus the phases asked for. Removed organizations are left out.
 // The page turns the rows into an Excel or CSV file. Money as numbers, files as Drive links.
 // Admin-only since v2.7 (personal data: phones, emails); every export is logged in Export_Log.
 function exportData_(req, user) {
   need_(user, 'Admin');
   const want = req.phases || {};
+  const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
   const gone = hidden_(s.log);
   const parts = ['organizations', 'projects'].concat(['prepitch', 'pitching', 'resubmit', 'emails'].filter(function (k) { return want[k]; }));
@@ -1205,29 +1280,34 @@ function exportData_(req, user) {
     const pre = byKey_(feedbackRows_('PrePitch'), 'Project Ref');
     out.prepitch = projects.map(function (p) {
       const r = pre[p['Project Ref']] || {};
-      return { 'Project Ref': p['Project Ref'], 'Estimated Approved Budget': num_(r['Approved Budget']), 'Docx Approved': r['Docx Approved'] || '',
-        'Docx Feedback File': links(r['Docx Feedback File']), 'PDF Approved': r['PDF Approved'] || '', 'PDF Feedback File': links(r['PDF Feedback File']),
-        'Note': String(r['Feedback Note'] || ''), 'Documents': links(r['Documents']), 'Updated At': iso_(r['Updated At']), 'Updated By': r['Updated By'] || '' };
+      return dropDocs_(Object.assign({ 'Project Ref': p['Project Ref'], 'Estimated Approved Budget': num_(r['Approved Budget']), 'Docx Approved': r['Docx Approved'] || '',
+        'Docx Feedback File': links(r['Docx Feedback File']), 'PDF Approved': r['PDF Approved'] || '', 'PDF Feedback File': links(r['PDF Feedback File']) },
+        noteCols_(merge, 'Note', String(r['Feedback Note'] || ''), String(r['Discretion Adjustment'] || '')),
+        { 'Documents': links(r['Documents']), 'Finished At': iso_(r['Finished At']), 'Finished By': r['Finished By'] || '',
+          'Updated At': iso_(r['Updated At']), 'Updated By': r['Updated By'] || '' }), docs);
     });
   }
   if (want.pitching) {
     const pit = byKey_(feedbackRows_('Pitching'), 'Project Ref');
     // Correct Excel file: one per organization (v2.9), on the Organizations sheet; v2.10 repeats it on each Pitching row.
     const xl = byKey_(tabRows_('OrgPitching'), 'Org Ref');
-    orgs.forEach(function (o) { o['Correct Excel File'] = links((xl[o['Org Ref']] || {})['Correct Excel File']); });
+    if (docs) orgs.forEach(function (o) { o['Correct Excel File'] = links((xl[o['Org Ref']] || {})['Correct Excel File']); });
     // v2.10: same layout as the Pre-pitch sheet (Docx / PDF / Note become Summary / Noted Documents), so the two compare.
     out.pitching = projects.map(function (p) {
       const r = pit[p['Project Ref']] || {};
-      return { 'Project Ref': p['Project Ref'], 'Pitched Final Approved Budget': num_(r['Final Approved Budget']), 'Summary': String(r['Summary'] || ''),
-        'Noted DOCX': notedLink_(r, 'word'), 'Noted PDF': notedLink_(r, 'pdf'), 'Correct Excel File': links((xl[p['Org Ref']] || {})['Correct Excel File']),
-        'Updated At': iso_(r['Updated At']), 'Updated By': r['Updated By'] || '' };
+      return dropDocs_(Object.assign({ 'Project Ref': p['Project Ref'], 'Pitched Final Approved Budget': num_(r['Final Approved Budget']) },
+        noteCols_(merge, 'Summary', String(r['Summary'] || ''), String(r['Discretion Adjustment'] || '')),
+        { 'Noted DOCX': notedLink_(r, 'word'), 'Noted PDF': notedLink_(r, 'pdf'), 'Correct Excel File': links((xl[p['Org Ref']] || {})['Correct Excel File']),
+          'Updated At': iso_(r['Updated At']), 'Updated By': r['Updated By'] || '' }), docs);
     });
   }
   if (want.resubmit) {
     const rs = byKey_(tabRows_('Resubmission'), 'Project Ref');
     out.resubmit = projects.map(function (p) {
       const r = rs[p['Project Ref']] || {};
-      return { 'Project Ref': p['Project Ref'], 'Decision': r['Decision'] || '', 'Feedback': String(r['Feedback'] || ''), 'Updated At': iso_(r['Updated At']), 'Updated By': r['Updated By'] || '' };
+      return Object.assign({ 'Project Ref': p['Project Ref'], 'Decision': r['Decision'] || '' },
+        noteCols_(merge, 'Feedback', String(r['Feedback'] || ''), String(r['Discretion Adjustment'] || '')),
+        { 'Updated At': iso_(r['Updated At']), 'Updated By': r['Updated By'] || '' });
     });
   }
   return out;
@@ -1241,6 +1321,7 @@ function exportData_(req, user) {
 function mailData_(req, user) {
   need_(user, 'Admin');
   tab_('Export_Log').appendRow([new Date(), user.email, 'mailing', 'Mailing']);
+  const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
   const gone = hidden_(s.log);
   const pit = byKey_(feedbackRows_('Pitching'), 'Project Ref');
@@ -1284,7 +1365,7 @@ function mailData_(req, user) {
       'Share of category (%)': x.appr == null ? null : pct(appr, c.total), 'Share of campus (%)': x.appr == null ? null : pct(appr, m.total),
       'Category share of all (%)': pct(c.total, grand), 'Campus share of all (%)': pct(m.total, grand),
       'Budget form link': String(o['Budget Proposal Form (.xlsx)'] || ''),
-      'Correct Excel file': links((xl[ref] || {})['Correct Excel File']),
+      'Correct Excel file': docs ? links((xl[ref] || {})['Correct Excel File']) : undefined, // undefined: left out of the JSON
     };
   });
   const be = function (iso) { const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + '/' + m[2] + '/' + (Number(m[1]) + 543) : ''; };
@@ -1292,14 +1373,14 @@ function mailData_(req, user) {
   const outProjects = projects.map(function (p) {
     const o = byOrg[p['Org Ref']] || {}; const r = pit[p['Project Ref']] || {};
     const dates = String(p['Project Dates'] || '').split(/[,\s]+/).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });
-    return {
+    return Object.assign({
       'Org Ref': p['Org Ref'], 'Project Ref': p['Project Ref'], 'Project name': p['Project Name'] || '', 'Event dates': dates.map(be).join(', '),
       'Primary contact': o['Submitted By'] || '', 'Primary position': o['Submitter Position'] || '', 'Primary phone': String(o['Telegram Phone'] || ''),
       'Emergency contact': o['Emergency Contact'] || '', 'Emergency position': o['Emergency Position'] || '', 'Emergency phone': String(o['Emergency Phone'] || ''),
       'Requested budget': num_(p['Budget']), 'Approved budget': num_(r['Final Approved Budget']),
-      'Committee feedback': String(r['Summary'] || ''), 'Proposal PDF': p['Proposal .pdf'] || '', 'Proposal DOCX': p['Proposal .docx'] || '',
-      'Feedback DOCX': notedLink_(r, 'word'), 'Feedback PDF': notedLink_(r, 'pdf'), // v2.15: one of each, or ''
-    };
+    }, noteCols_(merge, 'Committee feedback', String(r['Summary'] || ''), String(r['Discretion Adjustment'] || ''), 'Committee feedback – '),
+    { 'Proposal PDF': p['Proposal .pdf'] || '', 'Proposal DOCX': p['Proposal .docx'] || '' },
+    docs ? { 'Feedback DOCX': notedLink_(r, 'word'), 'Feedback PDF': notedLink_(r, 'pdf') } : {}); // v2.15: one of each, or ''
   });
   return { orgs: outOrgs, projects: outProjects };
 }
@@ -1475,24 +1556,25 @@ function schedule_() {
 
 // Pre-pitch "finished" (kept for the row data; not tracked since v2.2): Approved budget filled, and .docx and PDF
 // each Yes, or No with a feedback file in that field.
-function finished_(r) {
-  if (!r || r['Approved Budget'] === '' || r['Approved Budget'] == null) return false;
-  return ['Docx', 'PDF'].every(function (k) {
-    const a = r[k + ' Approved'];
-    return a === 'Yes' || (a === 'No' && files_(r[k + ' Feedback File']).length > 0);
-  });
+// Required answers still empty (what "Mark as done / finished" waits for; MISSING in project.js).
+function preMissing_(r) { return isReq_('pre.note') && !noted_(r['Feedback Note'], r['Discretion Adjustment']); }
+function pitchMissing_(r) {
+  return (isReq_('pitch.summary') && !noted_(r['Summary'], r['Discretion Adjustment'])) // v2.22: 1. or 2.
+    || (isReq_('pitch.finalBudget') && num_(r['Final Approved Budget']) == null)
+    || (isReq_('pitch.noted') && !notedPair_(r['Noted Documents']).length); // v2.15: either file counts
 }
-// Pitching / Re-submission done = every required question answered (Owner's choices; keep in step with
-// UNFINISHED in public/js/project.js).
+function preDone_(r) {
+  r = r || {};
+  return !preMissing_(r) && !(isReq_('pre.finished') && !r['Finished At']);
+}
 function pitchDone_(r, xl) {
   r = r || {};
   if (isReq_('pitch.finished') && !r['Finished At']) return false; // v2.21
   if (isReq_('pitch.excelFinished') && !(xl && xl['Finished At'])) return false; // v2.21: the organization's Correct Excel box
-  if (isReq_('pitch.summary') && !String(r['Summary'] || '').trim()) return false;
-  if (isReq_('pitch.finalBudget') && num_(r['Final Approved Budget']) == null) return false;
-  if (isReq_('pitch.noted') && !notedPair_(r['Noted Documents']).length) return false; // v2.15: either file counts
-  return true;
+  return !pitchMissing_(r);
 }
+// v2.22: a two-section note counts as written when either section has text.
+function noted_(a, b) { return !!(String(a || '').trim() || String(b || '').trim()); }
 function resubDone_(r) { return !isReq_('resub.decision') || !!(r && r['Decision']); }
 
 // Organizations whose latest remove / restore in Submission_Log is a remove (the pitching site hides them).
@@ -2023,16 +2105,18 @@ function preOut_(r) {
   return {
     approvedBudget: num_(r['Approved Budget']), docxOk: r['Docx Approved'] || '', docxFile: files_(r['Docx Feedback File'])[0] || null,
     pdfOk: r['PDF Approved'] || '', pdfFile: files_(r['PDF Feedback File'])[0] || null, note: String(r['Feedback Note'] || ''), docs: files_(r['Documents']),
-    at: iso_(r['Updated At']), by: r['Updated By'] || '', finished: finished_(r),
+    disc: String(r['Discretion Adjustment'] || ''),
+    at: iso_(r['Updated At']), by: r['Updated By'] || '', finished: finishedOut_(r),
   };
 }
 
+function finishedOut_(r) { return r['Finished At'] ? { at: iso_(r['Finished At']), by: r['Finished By'] || '' } : null; }
 function pitchOut_(r) {
   return {
     summary: String(r['Summary'] || ''), finalBudget: num_(r['Final Approved Budget']),
     noted: notedPair_(r['Noted Documents']),
     at: iso_(r['Updated At']), by: r['Updated By'] || '',
-    finished: r['Finished At'] ? { at: iso_(r['Finished At']), by: r['Finished By'] || '' } : null,
+    disc: String(r['Discretion Adjustment'] || ''), finished: finishedOut_(r),
   };
 }
 
@@ -2252,6 +2336,8 @@ function child_(parent, name) {
 // Text into a cell: a leading = + - @ would make Sheets read it as a formula.
 function cell_(v) { return typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : (v == null ? '' : v); }
 function text_(v, max) { return String(v == null ? '' : v).slice(0, max); }
+// v2.22: a field the page didn't send (a page from before it existed) keeps its stored value.
+function keep_(v, old, max) { return v == null ? String(old == null ? '' : old) : text_(v, max); }
 function yesNo_(v) {
   if (v === '' || v == null) return '';
   if (v !== 'Yes' && v !== 'No') throw new Error('Answer must be Yes or No');

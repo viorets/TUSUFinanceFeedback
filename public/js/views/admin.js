@@ -97,6 +97,9 @@ function draw(page, ctx, d) {
     <div class="group" id="export">
       <div class="row"><span class="grow">${tr('Organizations and projects', 'องค์กรและโครงการ')}</span><span class="muted small">${tr('Always included', 'รวมเสมอ')}</span></div>
       ${[...PHASE_LIST, ['emails', () => tr('Notification emails (one row per email)', 'อีเมลรับการแจ้งเตือน (หนึ่งแถวต่ออีเมล)')]].map(([k, label]) => `<label class="row phase-row"><span class="grow">${esc(label())}</span><input type="checkbox" data-ex="${k}" checked aria-label="${esc(label())}"></label>`).join('')}
+      <label class="row phase-row"><span class="grow">${tr('Merge 1. and 2. into one cell', 'รวมข้อ 1. และ 2. ไว้ในช่องเดียว')}<small class="muted block">${tr('Notes, Summary and Feedback have two sections: 1. Regulations Related, 2. Discretion Adjustment. Off: one column each.', 'บันทึก สรุป และข้อเสนอแนะมีสองส่วน: 1. ระเบียบที่เกี่ยวข้อง 2. ปรับตามดุลยพินิจ ถ้าไม่เลือก จะแยกเป็นสองคอลัมน์')}</small></span><input type="checkbox" id="exMerge" checked></label>
+      <div class="row"><label class="grow" for="exGap">${tr('Blank lines between 1. and 2.', 'จำนวนบรรทัดว่างระหว่างข้อ 1. และ 2.')}</label><input type="number" id="exGap" min="0" max="10" step="1" value="1" inputmode="numeric" style="width:5rem"></div>
+      <label class="row phase-row"><span class="grow">${tr('Include documents', 'รวมเอกสาร')}<small class="muted block">${tr('File links: Pre-pitch feedback files and Documents, Pitching Noted documents and Correct Excel file.', 'ลิงก์ไฟล์: ไฟล์ข้อเสนอแนะและเอกสารของ Pre-pitch, เอกสารบันทึกและไฟล์ Excel ฉบับแก้ไขของ Pitching')}</small></span><input type="checkbox" id="exDocs"></label>
       <div class="row"><span class="grow">${tr('Format', 'รูปแบบไฟล์')}</span>
         <div class="seg" role="radiogroup"><label><input type="radio" name="exfmt" value="xlsx" checked><span>Excel</span></label><label><input type="radio" name="exfmt" value="csv"><span>CSV</span></label></div></div>
       <div class="table-actions"><span class="grow muted small">${tr('Nothing downloads until you press Save.', 'จะดาวน์โหลดเมื่อกดบันทึกเท่านั้น')}</span><button class="btn primary" id="saveExport">${icon('download', 16)}${tr('Save', 'บันทึก')}</button></div>
@@ -309,6 +312,9 @@ function draw(page, ctx, d) {
     };
   }
 
+  // v2.22: options shared by both exports.
+  const exOpts = () => ({ merge: $('#exMerge', page).checked && Math.max(0, Math.min(10, Math.floor(Number($('#exGap', page).value)) || 0)), docs: $('#exDocs', page).checked });
+  if (admin) $('#exMerge', page).onchange = (e) => { $('#exGap', page).disabled = !e.target.checked; };
   // Export (Admins only): download on Save only, after a reminder that the file holds personal data.
   if (admin) $('#saveExport', page).onclick = async (e) => {
     const want = Object.fromEntries(['prepitch', 'pitching', 'resubmit', 'emails'].map((k) => [k, $(`[data-ex="${k}"]`, page).checked]));
@@ -320,7 +326,7 @@ function draw(page, ctx, d) {
     e.target.disabled = true;
     try {
       await busy(PREPARING(), async () => {
-        const data = await call('exportData', { phases: want, format: fmt });
+        const data = await call('exportData', { phases: want, format: fmt, ...exOpts() });
         await (fmt === 'csv' ? saveCsv(data) : saveXlsx(data));
       });
       toast(tr('Export saved', 'บันทึกไฟล์ส่งออกแล้ว'));
@@ -339,7 +345,7 @@ function draw(page, ctx, d) {
     const btn = e.target.closest('button');
     btn.disabled = true;
     try {
-      await busy(PREPARING(), async () => saveMailXlsx(await call('mailData')));
+      await busy(PREPARING(), async () => saveMailXlsx(await call('mailData', exOpts())));
       toast(tr('Export saved', 'บันทึกไฟล์ส่งออกแล้ว'));
     } catch (err) {
       await errorBox(err.message, tr('Couldn’t export', 'ส่งออกไม่สำเร็จ'));

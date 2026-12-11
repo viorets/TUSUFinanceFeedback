@@ -8,7 +8,7 @@
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, dateTimeFmt, confirmBox, dialog, saving, errorBox } from '../ui.js';
 import { call, save as send, forget } from '../api.js';
-import { progress, projNo, star, cardTop, dlBtn } from '../project.js';
+import { progress, projNo, star, cardTop, dlBtn, noteSections, SEC1, SEC2 } from '../project.js';
 
 const CHOICES = [['Approved', () => tr('Approved', 'อนุมัติ')], ['Not Approved', () => tr('Not Approved', 'ไม่อนุมัติ')]];
 export const NO_DATA = () => tr('No data submitted yet', 'ยังไม่มีข้อมูลที่ส่งเข้ามา');
@@ -25,7 +25,9 @@ export const RESUB_FIELDS = () => [
 
 export function render(el, d, ctx) {
   d.resub = d.resub || {};
-  const fbLine = (s) => (s?.decision === 'Not Approved' && s.feedback ? `<span class="fb-note"><b>${tr('Feedback', 'ข้อเสนอแนะ')}:</b> ${esc(s.feedback).replace(/\n/g, '<br>')}</span><br>` : '');
+  // v2.22: two sections; either may be empty.
+  const fbPart = (label, t) => (t ? `<span class="fb-note"><b>${tr('Feedback', 'ข้อเสนอแนะ')} · ${esc(label)}:</b> ${esc(t).replace(/\n/g, '<br>')}</span><br>` : '');
+  const fbLine = (s) => (s?.decision === 'Not Approved' ? fbPart(SEC1(), s.feedback) + fbPart(SEC2(), s.disc) : '');
   const saved = (s) => fbLine(s) + (s?.pending ? `<span class="pill orange">${tr('Pending', 'รอส่ง')}</span> ${tr('Kept on this device; it is sent when the server can be reached', 'เก็บไว้ในเครื่องนี้ จะส่งเมื่อติดต่อเซิร์ฟเวอร์ได้')}` : s?.at ? tr('Saved {when} by {who}', 'บันทึก {when} โดย {who}', { when: dateTimeFmt(s.at), who: esc(ctx.nameOf(s.by)) }) : tr('No decision yet', 'ยังไม่ได้ตัดสิน'));
   const closed = d.closed;
   // Projects not Approved yet (Not Approved or no decision): each one blocks closing.
@@ -80,7 +82,8 @@ export function render(el, d, ctx) {
   };
   // A click saves at once; on failure the previous choice comes back.
   // Not Approved asks for feedback first (v2.10): required, saved with the decision.
-  const decide = async (box, decision, feedback) => {
+  const decide = async (box, decision, fb) => { // fb = { feedback, disc } for Not Approved
+    const feedback = fb?.feedback || ''; const disc = fb?.disc || '';
     const ref = box.dataset.ref;
     const radios = [...box.querySelectorAll('input[type=radio]')];
     radios.forEach((r) => { r.disabled = true; });
@@ -88,10 +91,10 @@ export function render(el, d, ctx) {
     try {
       let out;
       try {
-        out = await saving(() => send('saveResubmit', { ref, decision, feedback, base: prev?.at || '' }, `resub:${ref}`));
+        out = await saving(() => send('saveResubmit', { ref, decision, feedback, disc, base: prev?.at || '' }, `resub:${ref}`));
       } catch (err) {
         if (err.code !== 'QUEUED') throw err;
-        out = { resub: { decision, feedback, at: prev?.at || '', by: prev?.by || '', pending: true }, queued: true };
+        out = { resub: { decision, feedback, disc, at: prev?.at || '', by: prev?.by || '', pending: true }, queued: true };
       }
       d.resub[ref] = out.resub;
       $('[data-saved]', box).innerHTML = saved(out.resub);
@@ -112,31 +115,32 @@ export function render(el, d, ctx) {
   el.onchange = async (e) => {
     const box = e.target.closest('[data-ref]');
     if (!box || e.target.type !== 'radio') return;
-    if (e.target.value !== 'Not Approved') { await decide(box, e.target.value, ''); return; }
-    const fb = await askFeedback(d.resub[box.dataset.ref]?.feedback || '');
+    if (e.target.value !== 'Not Approved') { await decide(box, e.target.value, null); return; }
+    const fb = await askFeedback(d.resub[box.dataset.ref]);
     if (fb) await decide(box, 'Not Approved', fb);
     else [...box.querySelectorAll('input[type=radio]')].forEach((r) => { r.checked = r.value === d.resub[box.dataset.ref]?.decision; });
   };
   el.addEventListener('click', async (e) => {
     const box = e.target.closest('[data-fb]')?.closest('[data-ref]');
     if (!box) return;
-    const fb = await askFeedback(d.resub[box.dataset.ref]?.feedback || '');
+    const fb = await askFeedback(d.resub[box.dataset.ref]);
     if (fb) await decide(box, 'Not Approved', fb);
   });
 }
 
-// Feedback for a Not Approved project (v2.10): required. Resolves the text, or '' when cancelled.
+// Feedback for a Not Approved project (v2.10): required; v2.22: two sections, either one is enough.
+// Resolves { feedback, disc }, or null when cancelled.
 async function askFeedback(prev) {
-  let text = prev;
+  const text = { feedback: prev?.feedback || '', disc: prev?.disc || '' };
   for (;;) {
     const p = dialog(tr('Why is this project Not Approved?', 'เหตุผลที่ไม่อนุมัติโครงการนี้'),
-      `<div class="field"><label for="nap-fb">${esc(tr('Feedback', 'ข้อเสนอแนะ'))}</label><textarea id="nap-fb" maxlength="2000">${esc(text)}</textarea></div>`,
+      `<div class="field"><label>${esc(tr('Feedback', 'ข้อเสนอแนะ'))}</label><div data-nap>${noteSections(['feedback', 'disc'], [text.feedback, text.disc], 2000)}</div></div>`,
       [{ v: false, label: tr('Cancel', 'ยกเลิก') }, { v: true, label: tr('Save', 'บันทึก'), cls: 'primary' }], { none: false });
-    const box = document.getElementById('nap-fb');
-    box?.addEventListener('input', () => { text = box.value; });
-    box?.focus();
-    if (!await p) return '';
-    if (text.trim()) return text.trim();
+    const box = document.querySelector('[data-nap]');
+    box?.addEventListener('input', (e) => { text[e.target.dataset.k] = e.target.value; });
+    box?.querySelector('textarea')?.focus();
+    if (!await p) return null;
+    if (text.feedback.trim() || text.disc.trim()) return { feedback: text.feedback.trim(), disc: text.disc.trim() };
     toast(tr('Write feedback for a Not Approved project', 'กรุณาเขียนข้อเสนอแนะสำหรับโครงการที่ไม่อนุมัติ'), 'bad');
   }
 }

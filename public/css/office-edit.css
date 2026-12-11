@@ -54,6 +54,8 @@
 .de-k-shape, .de-k-ellipse { cursor: move; }
 .de-txbx { position: relative; overflow-wrap: break-word; }
 .de-txbx .de-p:hover { background-color: transparent; }
+/* v2.22: no orange "changed" bar or focus ring inside text boxes; the box's dashed outline shows the picked box. */
+.de-txbx .de-p.de-changed, .de-txbx .de-p:focus { box-shadow: none; }
 .de-k-box:hover, .de-k-box.de-sel { outline: 1px dashed #2babc2; }
 .de-shape.de-sel:not(.de-k-line):not(.de-k-box) { outline: 2px solid #006371; outline-offset: 1px; }
 .de-grip, .de-size { position: absolute; display: none; background: #006371; border: 2px solid #fff; box-shadow: 0 0 0 1px #006371; }

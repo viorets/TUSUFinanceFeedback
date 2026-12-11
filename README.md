@@ -23,11 +23,11 @@ English by default with a Thai toggle.
 | Tab (ours) | One row per | Columns |
 | --- | --- | --- |
 | `Users` | person | Email, Role (Admin / Chief / Staff), Org Refs (in charge of), Updated At, Updated By, Name |
-| `PrePitch` | project | Project Ref, Org Ref, Project Name, Approved Budget, Docx Approved, Docx Feedback File, PDF Approved, PDF Feedback File, Feedback Note, Updated At, Updated By, Docx Feedback File JSON, PDF Feedback File JSON (hidden) |
+| `PrePitch` | project | Project Ref, Org Ref, Project Name, Approved Budget, Docx Approved, Docx Feedback File, PDF Approved, PDF Feedback File, Feedback Note (= note section 1), Updated At, Updated By, Docx Feedback File JSON, PDF Feedback File JSON (hidden), Documents, Documents JSON (hidden), Discretion Adjustment (section 2), Finished At, Finished By (v2.22) |
 | `PrePitch_Log` | changed field (append-only) | Logged At, By, Project Ref, Org Ref, Field, Old, New |
-| `Pitching` | project | Project Ref, Org Ref, Project Name, Summary, Final Approved Budget, Noted Documents, Updated At, Updated By, Correct Excel File (empty since v2.9), Noted Documents JSON, Correct Excel File JSON (hidden) |
+| `Pitching` | project | Project Ref, Org Ref, Project Name, Summary, Final Approved Budget, Noted Documents, Updated At, Updated By, Correct Excel File (empty since v2.9), Noted Documents JSON, Correct Excel File JSON (hidden), Finished At, Finished By (v2.16), Discretion Adjustment (Summary section 2, v2.22) |
 | `OrgPitching` | organization | Org Ref, Correct Excel File, Updated At, Updated By, Correct Excel File JSON (hidden) (v2.9) |
-| `Resubmission` | project | Project Ref, Org Ref, Project Name, Decision, Updated At, Updated By, Feedback (v2.10) |
+| `Resubmission` | project | Project Ref, Org Ref, Project Name, Decision, Updated At, Updated By, Feedback (v2.10; section 1), Discretion Adjustment (section 2, v2.22) |
 | `Settings` | setting | Key, Value, Updated At, Updated By (`Allocated Budget`; `Required` = JSON of the Owner's required questions) |
 | `OrgStatus` | organization | Org Ref, Status (Closed / Unclosed), Updated At, Updated By (v2) |
 | `Texts` | changed line of site text | Key (built-in English line), EN, TH, Updated At, Updated By (v2) |
@@ -38,7 +38,8 @@ Files are stored as JSON `{ id, name }`. Tabs are created by `setup()` / on firs
 
 **Rules (server-side, `Code.gs`)**
 - Roles: Admin = everything (admin console + edit log). Chief = everything except the edit log, and cannot add, change or remove Admins. Staff = edit Pre-pitch and Pitching on any project, decide Re-submission, pick persons in charge (v2.10), upload; no admin console. Data team staff (v2.5) = Staff + the Control tab + the edit log (admin console shows only the log). Emails not in `Users` (or with an old Viewer role) get "No access". Old Reviewer rows count as Staff. The script owner is always Admin. Second Gmail (v2.11): `Users` column `Email 2` lets one person sign in with up to 2 Gmail addresses; the second is read as the main `Email` (`mainEmail_`), so role, name, persons in charge and logs follow it. It can't be the owner's email or listed twice, and a Chief can't change an Admin's or the owner's.
-- Approval finished (`finished_`): every required Pre-pitch question answered. Defaults: Approved budget filled, and .docx and PDF each Yes, or No with a feedback file uploaded in that field. Unfinished projects are counted on the list and the detail page.
+- Two-section notes (v2.22): the Pre-pitch Note, the Pitching Summary and the Re-submission feedback have 1. Regulations Related (the column the single note used, so earlier notes are section 1) and 2. Discretion Adjustment (a new column at the end of the tab). A save that doesn't send section 2 (a page from before v2.22, or an editor save) keeps the stored text (`keep_`). Not Approved needs section 1 or 2.
+- Tracking (`preDone_`, `pitchDone_`, `resubDone_`; v2.22 adds Pre-pitch): a project is unfinished while a required question (Control) is unanswered. A note or Summary counts when section 1 or 2 has text. "Mark as done" (Pre-pitch) and "Mark as finished" (Pitching) are refused by the server too while a required answer is missing. Unfinished projects are counted on the list and the detail page.
 - Closed cases (v2, moved in v2.2): Admins, Chiefs and Data team staff (v2.11) close or open an organization's case at the top of its Re-submission tab; the list shows Open / Closed. Every write to a closed organization (Pre-pitch, Pitching, Re-submission, uploads) is refused; the person in charge can still change.
 - Owner (v2) = the script owner. The Owner and Data team staff see the Control tab (site text split into tabs by page): site text in English and Thai (`Texts`; the built-in English line is the key, `{n}` marks stand for values) and Required / Not required per feedback question (`QUESTIONS` in `Code.gs` and `public/js/project.js`). Master data (v2.20): campuses, categories and organizations (`MasterData`), see Versions.
 - Pre-pitch save (v2): a window confirms the organization, project number, project name and approved budget (OK and Cancel both close it); a failed save shows an error window and keeps the edits. Leaving a page with unsaved edits opens a window naming each unsaved project (Save and leave / Leave without saving / Stay). Closing the tab or refreshing is not guarded.
@@ -58,6 +59,14 @@ overrides the earlier styles. Glass turns solid for reduced transparency; motion
 - v2.2: Pre-pitch is for self-noting ("Note"; nothing required, no tracking). Unfinished counts and filters cover Pitching and Re-submission only. Pitching has a "Correct Excel file" upload (.xlsx or .xls, column `Correct Excel File`). The list and each organization page's header show Total proposed project budget and Total approved budget (Pitching final approved budgets); the list's long headings wrap so it fits without sideways scrolling.
 
 ## Versions
+
+- `v2.22` (11 Dec 2026, branch `feature/v2.22-notes-tracking`): two-section notes, Pre-pitch tracking, carry notes, export options. See `CHANGES-v2.22.md`.
+  - **Notes in two sections**: `noteSections` in `project.js` (copyable examples). New trailing columns `Discretion Adjustment` (PrePitch, Pitching, Resubmission) and `Finished At` / `Finished By` (PrePitch); `preOut_` / `pitchOut_` / `resubOut_` return `disc`, `preOut_.finished` is `{ at, by }` like Pitching. Old `finished_` removed.
+  - **Pre-pitch tracking**: `QUESTIONS` gain `pre.note` (default required) and `pre.finished`; `setPreFinished_` (Mark as done, PrePitch_Log field `Finished`); `boot` returns `pr` per organization; list Pre-pitch tab has the tracking line, Unfinished column and filter.
+  - **Carry notes to Pitching**: `carryNotesToPitching_` (mode `append` / `replace`, from the Sheet; an empty Pre-pitch section changes nothing), through `savePitching_` so it is logged.
+  - **Export options**: merge 1. and 2. into one cell with n blank lines (`merge`, default 1 for older pages) or two columns; `docs` adds the file-link columns (off by default). Mailing follows: one `Committee feedback` column or two.
+  - **Caution** on Pre-pitch and Pitching: files are not sent to organizations; marking is optional. **Word editor**: no orange bar in text boxes.
+  - Server rules are checked by `node tools/test-server.mjs` (loads `Code.gs` in a sandbox, no Google services).
 
 - `v2.21` (8 Dec 2026, branch `feature/v2.21-editors-carry`): editor defaults, PDF Edit text, Carry on to Pitching, Word table borders.
   - **Admin defaults reach the Word editor** (they reached only the PDF editor): `markupOpen` sends `defaults` for .docx too, and `openDocxEditor(root, bytes, { t, defaults })` uses them. Typed text (Markup), new text boxes and the toolbar start at the admin's text colour, font and size; new lines and arrows at the shape colour. Without `defaults` (Finance Team Tools) the old constants stay.

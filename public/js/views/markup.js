@@ -112,7 +112,7 @@ function cardData(el, d) {
   if (!el || !d || !st) return;
   const ref = String(st.slot).match(/^(?:pre|noted|doc):([^:]+)/)?.[1];
   const parts = (ref
-    ? [hasPre(d.pre?.[ref]) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), preRows(d.pre[ref])],
+    ? [hasPre(d.pre?.[ref]) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), preRows(d.pre[ref], (e) => st.ctx.nameOf(e) || e)],
       hasPitch(d.pitch?.[ref]) && [tr('Pitching', 'การนำเสนอ'), pitchRows(d.pitch[ref], (e) => st.ctx.nameOf(e) || e)]]
     : [hasOrgPre(d.orgPre) && [tr('Pre-pitch', 'ก่อนการนำเสนอ'), orgPreRows(d.orgPre)],
       hasOrgPitch(d.orgPitch) && [tr('Pitching', 'การนำเสนอ'), orgPitchRows(d.orgPitch)]]).filter(Boolean);

@@ -9,7 +9,7 @@ import { tr, getLang } from './i18n.js';
 import { esc, num2, dateTimeFmt, phoneFmt, dialog } from './ui.js';
 import { viewUrl } from './api.js';
 import { CAMPUSES, CATEGORIES, ORGS } from './masterdata.js';
-import { projNo, slotText, phaseOn, PENDING } from './project.js';
+import { projNo, slotText, phaseOn, PENDING, SEC1, SEC2 } from './project.js';
 import { resubHead } from './views/resubmit.js';
 
 export const PHASES = [
@@ -87,7 +87,7 @@ export function printSheet(ref, d, show = { prepitch: true, pitching: true, resu
 
   const pre = () => {
     if (off('prepitch')) return pending;
-    const notes = ps.filter((p) => { const x = d.pre[p.ref] || {}; return String(x.note || '').trim() || x.docxFile || x.pdfFile; });
+    const notes = ps.filter((p) => { const x = d.pre[p.ref] || {}; return String(x.note || '').trim() || String(x.disc || '').trim() || x.docxFile || x.pdfFile; });
     const bf = d.orgPre || {};
     const form = String(bf.note || '').trim() || bf.file ? `<div class="p-card"><h3>${tr('Feedback on the budget form', 'ข้อเสนอแนะต่อแบบฟอร์มงบประมาณ')}</h3>${kv([
       [tr('Note', 'บันทึก'), text(bf.note)], [tr('Feedback file', 'ไฟล์ข้อเสนอแนะ'), files([bf.file])]])}</div>` : '';
@@ -96,7 +96,7 @@ export function printSheet(ref, d, show = { prepitch: true, pitching: true, resu
       ps.map((p) => { const x = d.pre[p.ref] || {}; return [projNo(p.ref), proj(p), money(p.budget), money(x.approvedBudget), yn(x.docxOk), yn(x.pdfOk), [link(p.pdf, 'PDF'), link(p.docx, '.docx')].filter(Boolean).join(' · ') || '—']; }),
       [2, 3],
     )}<div class="p-cards">${notes.map((p) => { const x = d.pre[p.ref] || {}; return `<div class="p-card"><h3>${esc(tr('Project {n}', 'โครงการที่ {n}', { n: projNo(p.ref) }))} · ${esc(p.name || '—')}</h3>${kv([
-      [tr('Note', 'บันทึก'), text(x.note)],
+      [`${tr('Note', 'บันทึก')} · ${SEC1()}`, text(x.note)], [`${tr('Note', 'บันทึก')} · ${SEC2()}`, text(x.disc)],
       [tr('Feedback .docx', 'ไฟล์ข้อเสนอแนะ .docx'), files([x.docxFile])],
       [tr('Feedback PDF', 'ไฟล์ข้อเสนอแนะ PDF'), files([x.pdfFile])],
     ])}</div>`; }).join('')}</div>`;
@@ -104,14 +104,14 @@ export function printSheet(ref, d, show = { prepitch: true, pitching: true, resu
 
   const pitch = () => {
     if (off('pitching')) return pending;
-    const more = ps.filter((p) => { const x = d.pitch[p.ref] || {}; return String(x.summary || '').trim() || (x.noted || []).length; });
+    const more = ps.filter((p) => { const x = d.pitch[p.ref] || {}; return String(x.summary || '').trim() || String(x.disc || '').trim() || (x.noted || []).length; });
     // Correct Excel file: one per organization (v2.9).
     return `<p class="p-case">${tr('Correct Excel file', 'ไฟล์ Excel ฉบับแก้ไข')}: ${files([d.orgPitch?.file])}</p>${table(
       ['#', tr('Project', 'โครงการ'), tr('Pitching time', 'เวลานำเสนอ'), tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย')],
       ps.map((p) => [projNo(p.ref), proj(p), esc(slotText(d.slots?.[p.ref])), money(d.pitch[p.ref]?.finalBudget)]),
       [3],
     )}<div class="p-cards">${more.map((p) => { const x = d.pitch[p.ref] || {}; return `<div class="p-card"><h3>${esc(tr('Project {n}', 'โครงการที่ {n}', { n: projNo(p.ref) }))} · ${esc(p.name || '—')}</h3>${kv([
-      [tr('Summary', 'สรุป'), text(x.summary)],
+      [`${tr('Summary', 'สรุป')} · ${SEC1()}`, text(x.summary)], [`${tr('Summary', 'สรุป')} · ${SEC2()}`, text(x.disc)],
       [tr('Noted documents', 'เอกสารบันทึก'), files(x.noted)],
     ])}</div>`; }).join('')}</div>`;
   };
@@ -122,7 +122,10 @@ export function printSheet(ref, d, show = { prepitch: true, pitching: true, resu
     const by = (x) => (x?.at ? `${dateTimeFmt(x.at)}<small>${esc(nameOf(x.by || ''))}</small>` : '—');
     return `<p class="p-case">${tr('Case', 'เคส')}: ${d.closed ? `${pill('closed', tr('Closed', 'ปิดแล้ว'))} ${esc(tr('Closed by {who} on {when}', 'ปิดโดย {who} เมื่อ {when}', { who: nameOf(d.closed.by), when: dateTimeFmt(d.closed.at) }))}` : pill('ok', tr('Open', 'เปิด'))}</p>
       <p class="p-muted">${esc(resubHead(d))}</p>
-      ${table(['#', tr('Project', 'โครงการ'), tr('Decision', 'ผลการพิจารณา'), tr('Decided', 'ตัดสินเมื่อ')], ps.map((p) => [projNo(p.ref), proj(p), dec(d.resub?.[p.ref]?.decision), by(d.resub?.[p.ref])]))}`;
+      ${table(['#', tr('Project', 'โครงการ'), tr('Decision', 'ผลการพิจารณา'), tr('Decided', 'ตัดสินเมื่อ')], ps.map((p) => [projNo(p.ref), proj(p), dec(d.resub?.[p.ref]?.decision), by(d.resub?.[p.ref])]))}
+      <div class="p-cards">${ps.filter((p) => { const x = d.resub?.[p.ref]; return x?.decision === 'Not Approved' && (x.feedback || x.disc); }).map((p) => { const x = d.resub[p.ref]; return `<div class="p-card"><h3>${esc(tr('Project {n}', 'โครงการที่ {n}', { n: projNo(p.ref) }))} · ${esc(p.name || '—')}</h3>${kv([
+        [`${tr('Feedback', 'ข้อเสนอแนะ')} · ${SEC1()}`, text(x.feedback)], [`${tr('Feedback', 'ข้อเสนอแนะ')} · ${SEC2()}`, text(x.disc)],
+      ])}</div>`; }).join('')}</div>`;
   };
 
   const parts = [['prepitch', pre], ['pitching', pitch], ['resubmit', resub]].filter(([k]) => show[k] && ps.length);

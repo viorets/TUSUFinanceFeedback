@@ -3,6 +3,8 @@
 // - A project card: its .docx / PDF feedback file and the files of that type in its Documents. With more than one,
 //   the person picks one. Into the card's Noted Word file / PDF.
 // - The budget-form box: its saved feedback file when it is .xlsx / .xls. Into the organization's Correct Excel file.
+// - v2.22, a project card's note (kind 'notes'): sections 1 / 2 into the Pitching Summary's sections 1 / 2, appended
+//   or replacing (asked when Pitching already has text); carryNotesToPitching in Code.gs.
 // Shown on Pre-pitch (each card and the box) and on Pitching (each card, next to Project PDF / .docx).
 import { tr } from './i18n.js';
 import { esc, dialog, busy } from './ui.js';
@@ -26,9 +28,14 @@ const pitchFile = (d, ref, kind) => (ref ? (d.pitch?.[ref]?.noted || []).filter(
 
 // The buttons (data-carry-kind); none when the person can't edit or Pitching is switched off. here = 'pitching': the
 // label reads "From Pre-pitch: .docx" (on the Pitching card itself).
+const text = (v) => String(v || '').trim();
+const hasNotes = (d, ref) => !!ref && !d.pre?.[ref]?.pending && !!(text(d.pre?.[ref]?.note) || text(d.pre?.[ref]?.disc));
 export function carryBtns(d, ref, { can, on, here = 'prepitch' }) {
   if (!can || !on) return '';
-  return (ref ? ['docx', 'pdf'] : ['xlsx']).filter((k) => carryFiles(d, ref, k).length).map((k) => `<button type="button" class="btn carry" data-carry-kind="${k}"
+  const notes = hasNotes(d, ref) ? `<button type="button" class="btn carry" data-carry-kind="notes"
+    title="${esc(tr('Copy the saved Pre-pitch note (1. and 2.) into the Pitching Summary. The Pre-pitch note stays as it is.', 'คัดลอกบันทึกที่บันทึกไว้ในขั้นก่อนการนำเสนอ (ข้อ 1. และ 2.) ไปยังสรุปในขั้นนำเสนอ บันทึกเดิมยังอยู่เหมือนเดิม'))}">${FACE}${here === 'pitching'
+    ? tr('From Pre-pitch: notes', 'จากขั้นก่อนการนำเสนอ: บันทึก') : tr('Carry notes to Pitching', 'ส่งบันทึกต่อไปขั้นนำเสนอ')}</button>` : '';
+  return notes + (ref ? ['docx', 'pdf'] : ['xlsx']).filter((k) => carryFiles(d, ref, k).length).map((k) => `<button type="button" class="btn carry" data-carry-kind="${k}"
     title="${esc(tr('Copy the Pre-pitch {kind} into Pitching, where it can be marked up further. The Pre-pitch file stays as it is.', 'คัดลอก {kind} จากขั้นก่อนการนำเสนอไปยังขั้นนำเสนอ เพื่อแก้ไขต่อที่นั่น ไฟล์เดิมยังอยู่เหมือนเดิม', { kind: LABEL[k] }))}">${FACE}${here === 'pitching'
     ? tr('From Pre-pitch: {kind}', 'จากขั้นก่อนการนำเสนอ: {kind}', { kind: LABEL[k] }) : tr('Carry {kind} to Pitching', 'ส่ง {kind} ต่อไปขั้นนำเสนอ', { kind: LABEL[k] })}</button>`).join('');
 }
@@ -36,6 +43,7 @@ export function carryBtns(d, ref, { can, on, here = 'prepitch' }) {
 // Picks the file (a window with one choice each when there are several), asks before replacing the Pitching file,
 // then copies it. d is changed in place (pitch / orgPitch); returns the server's answer, or null when cancelled.
 export async function carry(d, { ref, org, kind }) {
+  if (kind === 'notes') return carryNotes(d, ref, org);
   const files = carryFiles(d, ref, kind); if (!files.length) return null;
   let src = files[0];
   if (files.length > 1) {
@@ -61,4 +69,21 @@ export async function carry(d, { ref, org, kind }) {
   if (out.orgPitch) d.orgPitch = out.orgPitch;
   forget('dashboard');
   return out;
+}
+
+// Carry notes (v2.22): straight away when the Pitching Summary is empty, else Append / Replace / Cancel.
+async function carryNotes(d, ref, org) {
+  if (!hasNotes(d, ref)) return null;
+  const cur = d.pitch?.[ref];
+  let mode = 'replace';
+  if (text(cur?.summary) || text(cur?.disc)) {
+    mode = await dialog(tr('Pitching already has a Summary', 'ขั้นนำเสนอมีสรุปอยู่แล้ว'),
+      `<p>${esc(tr('Add the Pre-pitch note after it, or replace it? Each section goes into the same section (1. into 1., 2. into 2.); an empty Pre-pitch section changes nothing.', 'เพิ่มบันทึกจากขั้นก่อนการนำเสนอต่อท้าย หรือแทนที่? แต่ละข้อจะไปอยู่ในข้อเดียวกัน (1. ไป 1. และ 2. ไป 2.) ข้อที่ว่างในขั้นก่อนการนำเสนอจะไม่เปลี่ยนอะไร'))}</p>`,
+      [{ label: tr('Cancel', 'ยกเลิก'), v: '', cls: 'plain' }, { label: tr('Replace', 'แทนที่'), v: 'replace' }, { label: tr('Append', 'เพิ่มต่อท้าย'), cls: 'primary', v: 'append' }], { none: false });
+    if (!mode) return null;
+  }
+  const out = await busy(tr('Carrying notes to Pitching…', 'กำลังส่งบันทึกไปขั้นนำเสนอ…'), () => call('carryNotesToPitching', { ref, org, mode }));
+  d.pitch = d.pitch || {}; d.pitch[ref] = out.pitch;
+  forget('dashboard'); forget('boot');
+  return { ...out, slot: `notes:${ref}` };
 }

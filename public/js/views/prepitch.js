@@ -1,5 +1,5 @@
-// Pre-pitch: each project as submitted, then a Note form for self-noting (every role can edit; nothing is
-// required and nothing is tracked since v2.2). A No on .docx / PDF offers a feedback file, uploaded straight to
+// Pre-pitch: each project as submitted, then a Note form. v2.22: tracked again like Pitching (the note's section 1 or
+// 2, and "Mark as done", as Control requires), with a progress banner; "Carry notes to Pitching" copies the note. A No on .docx / PDF offers a feedback file, uploaded straight to
 // Drive when picked; Save writes the row and the server logs every changed field in PrePitch_Log.
 // Top of the tab: the organization's Budget proposal form (.xlsx) from the submission (v2.4), preview + download,
 // and under it a feedback box on that form (v2.7): a note + one file, saved with its own Save, logged like the cards.
@@ -12,13 +12,13 @@ import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, num2
 import { save as send, upload, forget, call } from '../api.js';
 import { renameHook } from '../rename.js';
 import { carry, carryBtns } from '../carry.js';
-import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked, editBtn } from '../project.js';
+import { cardTop, dlBtn, fileChip, capNote, newFiles, markCard, kept, earlierNotice, phaseOn, sendMarked, editBtn, noteSections, progress, star, PRE_MISSING, caution } from '../project.js';
 import { ORGS } from '../masterdata.js';
 
 let st = null; // { el, d, can, form: { ref: working copy }, box: budget-form feedback working copy }
 
-const blank = { approvedBudget: null, docxOk: '', docxFile: null, pdfOk: '', pdfFile: null, note: '', docs: [] };
-const pick = (x) => ({ approvedBudget: x.approvedBudget ?? null, docxOk: x.docxOk || '', docxFile: x.docxFile || null, pdfOk: x.pdfOk || '', pdfFile: x.pdfFile || null, note: x.note || '', docs: [...(x.docs || [])] });
+const blank = { approvedBudget: null, docxOk: '', docxFile: null, pdfOk: '', pdfFile: null, note: '', disc: '', docs: [] };
+const pick = (x) => ({ approvedBudget: x.approvedBudget ?? null, docxOk: x.docxOk || '', docxFile: x.docxFile || null, pdfOk: x.pdfOk || '', pdfFile: x.pdfFile || null, note: x.note || '', disc: x.disc || '', docs: [...(x.docs || [])] });
 const dirty = (ref) => JSON.stringify(st.form[ref]) !== JSON.stringify(pick(st.d.pre[ref] || blank));
 const pickBox = (x) => ({ note: x?.note || '', file: x?.file || null });
 const boxDirty = () => !!st && JSON.stringify(st.box) !== JSON.stringify(pickBox(st.d.orgPre));
@@ -38,10 +38,11 @@ export async function saveAll() { for (const p of unsaved()) await (p.ref === 'f
 
 // restored: unsaved work kept on this device and put back ({ parts: { ref: working copy }, box? }).
 export function render(el, d, ctx, restored = null) {
-  st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, restored?.parts?.[p.ref] || pick(d.pre[p.ref] || blank)])),
+  st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, (restored?.parts?.[p.ref] ? { disc: d.pre[p.ref]?.disc || '', ...restored.parts[p.ref] } : pick(d.pre[p.ref] || blank))])),
     box: restored?.box || pickBox(d.orgPre) };
   renameHook(() => [st.d, st.form, st.box], () => st.ctx.persist?.()); // v2.21: Rename on the file chips
-  el.innerHTML = `<div class="notice blue">${icon('alert', 18)}<span>${tr('This section is for your own notes. You don’t have to fill it in.', 'ส่วนนี้มีไว้สำหรับจดบันทึกของคุณเอง ไม่จำเป็นต้องกรอก')}</span></div>${budgetForm(d)}${d.projects.map(card).join('')}`;
+  el.innerHTML = `${caution()}<div data-progress></div>${budgetForm(d)}${d.projects.map(card).join('')}`;
+  progress(el, d, 'prepitch');
   el.oninput = (e) => { onInput(e); marks(); };
   el.onchange = async (e) => { await onChange(e); marks(); };
   el.onclick = async (e) => { await onClick(e); marks(); };
@@ -164,11 +165,40 @@ function card(p) {
       <div class="field"><label>${tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ')}</label><input type="text" inputmode="decimal" data-k="approvedBudget" value="${esc(moneyBox(f.approvedBudget))}" placeholder="0.00" ${dis}></div>
       <div class="field"><label>${tr('Approved project .docx?', 'อนุมัติไฟล์โครงการ .docx?')}</label><div>${yn('docx')}<div data-slot="docx">${slot(p.ref, 'docx')}</div></div></div>
       <div class="field"><label>${tr('Approved project PDF?', 'อนุมัติไฟล์โครงการ PDF?')}</label><div>${yn('pdf')}<div data-slot="pdf">${slot(p.ref, 'pdf')}</div></div></div>
-      <div class="field"><label>${tr('Note', 'บันทึก')}</label><textarea data-k="note" maxlength="5000" ${dis}>${esc(f.note)}</textarea></div>
+      <div class="field"><label>${tr('Note', 'บันทึก')}${star(st.d, 'pre.note')}</label><div>${noteSections(['note', 'disc'], [f.note, f.disc], 5000, dis)}</div></div>
       <div class="field"><label>${tr('Documents', 'เอกสาร')}</label><div data-docs>${docs(p.ref)}</div></div>
       ${st.can ? `<div class="actions"><span class="muted small" data-saved>${savedLine(saved)}</span><span data-carry>${carryHere(p.ref)}</span><button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button></div>`
     : `<div class="actions"><span class="muted small">${savedLine(saved)}</span></div>`}
+      <div class="actions finish-row" data-finish>${finishRow(p.ref)}</div>
     </div></section>`;
+}
+
+// "Mark as done" (v2.22), as "Mark as finished" on Pitching: after the required answers are saved.
+function finishRow(ref) {
+  const f = st.d.pre[ref]?.finished;
+  if (f) {
+    return `<span class="pill green">${icon('check', 13)}${tr('Done', 'เสร็จแล้ว')}</span><span class="muted small grow">${tr('{when} by {who}', '{when} โดย {who}', { when: dateTimeFmt(f.at), who: esc(st.ctx.nameOf(f.by)) })}</span>
+      ${st.can ? `<button type="button" class="btn plain" data-finish-set="0">${tr('Mark as not done', 'ยกเลิกเสร็จแล้ว')}</button>` : ''}`;
+  }
+  return st.can ? `<button type="button" class="btn" data-finish-set="1">${icon('check', 16)}${tr('Mark as done', 'ทำเครื่องหมายว่าเสร็จแล้ว')}${star(st.d, 'pre.finished')}</button>` : '';
+}
+async function setFinished(ref, finished, btn) {
+  const p = st.d.projects.find((x) => x.ref === ref);
+  if (finished && dirty(ref)) return errorBox(tr('Save this project first.', 'กรุณาบันทึกโครงการนี้ก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก'));
+  if (finished && PRE_MISSING(st.d, p)) return errorBox(tr('Answer the required questions (*) and save first.', 'กรุณาตอบคำถามที่จำเป็น (*) และบันทึกก่อน'), tr('Not finished yet', 'ยังไม่ครบ'));
+  btn.disabled = true;
+  try {
+    const out = await busy(tr('Saving {name}…', 'กำลังบันทึก {name}…', { name: p?.name || ref }), () => call('setPreFinished', { ref, finished }));
+    st.d.pre[ref] = { ...st.d.pre[ref], ...out.pre };
+    st.ctx.persist?.();
+    forget('dashboard'); forget('boot');
+    progress(st.el, st.d, 'prepitch');
+    toast(finished ? tr('Marked as done', 'ทำเครื่องหมายว่าเสร็จแล้ว') : tr('Marked as not done', 'ยกเลิกเสร็จแล้ว'));
+  } catch (err) {
+    await errorBox(err.message);
+  }
+  const sec = st.el.querySelector(`.pcard[data-ref="${CSS.escape(ref)}"]`);
+  if (sec) $('[data-finish]', sec).innerHTML = finishRow(ref);
 }
 
 const QUEUED_TOAST = () => tr('Kept on this device — it will be sent automatically', 'เก็บไว้ในเครื่องนี้ — จะส่งให้อัตโนมัติ');
@@ -204,7 +234,7 @@ function onInput(e) {
   const ref = refOf(e); const k = e.target.dataset.k;
   if (!ref || !k) return;
   if (k === 'approvedBudget') { liveMoney(e.target); st.form[ref].approvedBudget = parseMoney(e.target.value); }
-  if (k === 'note') st.form[ref].note = e.target.value;
+  if (k === 'note' || k === 'disc') st.form[ref][k] = e.target.value;
 }
 
 async function onChange(e) {
@@ -269,7 +299,7 @@ async function save(ref) {
       () => send('savePrePitch', { ref, data: st.form[ref], base: prev?.at || '' }, `pre:${ref}`));
   } catch (e) {
     if (e.code !== 'QUEUED') throw e;
-    out = { pre: { ...st.form[ref], at: prev?.at || '', by: prev?.by || '', pending: true }, queued: true };
+    out = { pre: { ...st.form[ref], at: prev?.at || '', by: prev?.by || '', finished: prev?.finished || null, pending: true }, queued: true };
   }
   const sec = st.el.querySelector(`.pcard[data-ref="${CSS.escape(ref)}"]`);
   st.d.pre[ref] = out.pre;
@@ -279,7 +309,9 @@ async function save(ref) {
     ['docx', 'pdf'].forEach((k) => { const x = $(`[data-slot="${k}"]`, sec); if (x) x.innerHTML = slot(ref, k); });
     const dx = $('[data-docs]', sec); if (dx) dx.innerHTML = docs(ref);
     const cx = $('[data-carry]', sec); if (cx) cx.innerHTML = carryHere(ref);
+    $('[data-finish]', sec).innerHTML = finishRow(ref);
   }
+  progress(st.el, st.d, 'prepitch');
   marks();
   forget('boot'); // list counts
   forget('dashboard');
@@ -305,7 +337,11 @@ function savedWindow(ref) {
 
 async function onClick(e) {
   const cy = e.target.closest('[data-carry-kind]');
-  if (cy) { cy.disabled = true; try { await carryFrom(cy.dataset.carryKind, cy.closest('.pcard')?.dataset.ref || null); } catch (err) { await errorBox(err.message); } cy.disabled = false; return; }
+  if (cy) {
+    const r = cy.closest('.pcard')?.dataset.ref || null;
+    if (cy.dataset.carryKind === 'notes' && dirty(r)) { await errorBox(tr('Save this project first.', 'กรุณาบันทึกโครงการนี้ก่อน'), tr('Not saved yet', 'ยังไม่ได้บันทึก')); return; }
+    cy.disabled = true; try { await carryFrom(cy.dataset.carryKind, r); } catch (err) { await errorBox(err.message); } cy.disabled = false; return;
+  }
   if (e.target.closest('[data-box-clear]')) { st.box.file = null; $('[data-slot="box"]', st.el).innerHTML = boxSlot(); return; }
   const bb = e.target.closest('[data-save-box]');
   if (bb) {
@@ -319,6 +355,8 @@ async function onClick(e) {
     bb.disabled = false;
     return;
   }
+  const fin = e.target.closest('[data-finish-set]');
+  if (fin) { await setFinished(refOf(e), fin.dataset.finishSet === '1', fin); return; }
   const rmDoc = e.target.closest('[data-rm-doc]');
   if (rmDoc) {
     const r = refOf(e);

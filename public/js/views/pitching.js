@@ -9,7 +9,7 @@ import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, busy
 import { save as send, upload, forget, call } from '../api.js';
 import { renameHook } from '../rename.js';
 import { carry, carryBtns } from '../carry.js';
-import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, MISSING, preRows, orgPreRows } from '../project.js';
+import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, MISSING, preRows, orgPreRows, noteSections, caution } from '../project.js';
 
 // "Show Pre-pitch data" (v2.12): each card also shows its Pre-pitch notes, read only. Kept on this device.
 // "Show Pre-pitch data" (v2.13): one toggle per project card (and one for the Correct Excel box, key 'xl'); open ones
@@ -24,7 +24,7 @@ const NK = (f) => (/\.pdf$/i.test(f?.name || '') ? 'pdf' : /\.docx?$/i.test(f?.n
 const notedOf = (list, k) => (list || []).filter((f) => NK(f) === k).pop() || null;
 const pair = (list) => [notedOf(list, 'word'), notedOf(list, 'pdf')].filter(Boolean);
 const setNoted = (ref, k, file) => { st.form[ref].noted = pair([...st.form[ref].noted.filter((f) => NK(f) !== k), ...(file ? [file] : [])]); };
-const pick = (x = {}) => ({ summary: x.summary || '', finalBudget: x.finalBudget ?? null, noted: pair(x.noted) });
+const pick = (x = {}) => ({ summary: x.summary || '', disc: x.disc || '', finalBudget: x.finalBudget ?? null, noted: pair(x.noted) });
 const dirty = (ref) => JSON.stringify(st.form[ref]) !== JSON.stringify(pick(st.d.pitch[ref]));
 const xlDirty = () => !!st && (st.xl?.id || '') !== (st.d.orgPitch?.file?.id || '');
 export const isDirty = () => !!st && (xlDirty() || st.d.projects.some((p) => dirty(p.ref)));
@@ -41,10 +41,10 @@ export async function saveAll() { for (const p of unsaved()) await (p.ref === 'e
 
 // restored: unsaved work kept on this device and put back ({ parts: { ref: working copy }, xl? }).
 export function render(el, d, ctx, restored = null) {
-  st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, restored?.parts?.[p.ref] ? { ...restored.parts[p.ref], noted: pair(restored.parts[p.ref].noted) } : pick(d.pitch[p.ref])])),
+  st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, restored?.parts?.[p.ref] ? { disc: d.pitch[p.ref]?.disc || '', ...restored.parts[p.ref], noted: pair(restored.parts[p.ref].noted) } : pick(d.pitch[p.ref])])),
     xl: restored && 'xl' in restored ? restored.xl : d.orgPitch?.file || null };
   renameHook(() => [st.d, st.form, st.xl], () => st.ctx.persist?.()); // v2.21: Rename on the file chips
-  el.innerHTML = `<div data-progress></div>${xlBox()}${d.projects.map(card).join('')}`;
+  el.innerHTML = `${caution()}<div data-progress></div>${xlBox()}${d.projects.map(card).join('')}`;
   progress(el, d, 'pitching');
   el.oninput = (e) => { onInput(e); marks(); };
   el.onchange = async (e) => { await onChange(e); marks(); };
@@ -113,6 +113,22 @@ function restoreKept(k) {
 // already (pitch / orgPitch: the card as saved): only the card's other unsaved edits stay unsaved here.
 function marked({ org, slot, file, pitch, orgPitch }, said = '') {
   if (!st?.el.isConnected || !st.can || org !== orgRef()) return false;
+  const nm = String(slot).match(/^notes:(.+)$/); // v2.22: notes carried from Pre-pitch (saved already)
+  if (nm) {
+    const ref = nm[1]; const sec = pitch && st.form[ref] && st.el.querySelector(`.pcard[data-ref="${CSS.escape(ref)}"]`);
+    if (!sec) return false;
+    const was = pick(st.d.pitch[ref]); const f = st.form[ref];
+    st.d.pitch[ref] = pitch; st.ctx.persist?.(); forget('dashboard'); forget('boot'); progress(st.el, st.d, 'pitching');
+    // Unsaved edits to the Summary here stay (the card then shows "Not saved"); otherwise the carried text shows.
+    if (f.summary === was.summary && f.disc === was.disc) {
+      f.summary = pitch.summary; f.disc = pitch.disc;
+      $('[data-k="summary"]', sec).value = f.summary; $('[data-k="disc"]', sec).value = f.disc;
+    }
+    $('[data-saved]', sec).innerHTML = savedLine(pitch); $('[data-finish]', sec).innerHTML = finishRow(ref);
+    toast(said || tr('Notes carried from Pre-pitch', 'ส่งบันทึกจากขั้นก่อนการนำเสนอแล้ว'));
+    marks();
+    return true;
+  }
   if (slot === 'xl') {
     st.xl = file;
     if (orgPitch) { st.d.orgPitch = orgPitch; st.ctx.persist?.(); $('[data-xl-saved]', st.el).innerHTML = savedLine(orgPitch); }
@@ -188,7 +204,7 @@ function card(p) {
     ${cardTop(p, [[tr('Total project budget', 'งบประมาณโครงการ'), p.budget]], files, slotLine(st.d.slots?.[p.ref]))}
     <div data-pre>${prePeek(p.ref)}</div>
     <div class="fb">
-      <div class="field"><label>${tr('Summary', 'สรุป')}${star(st.d, 'pitch.summary')}</label><textarea data-k="summary" maxlength="20000" ${dis}>${esc(f.summary)}</textarea></div>
+      <div class="field"><label>${tr('Summary', 'สรุป')}${star(st.d, 'pitch.summary')}</label><div>${noteSections(['summary', 'disc'], [f.summary, f.disc], 20000, dis)}</div></div>
       <div class="field"><label>${tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย')}${star(st.d, 'pitch.finalBudget')}</label><input type="text" inputmode="decimal" data-k="finalBudget" value="${esc(moneyBox(f.finalBudget))}" placeholder="0.00" ${dis}></div>
       <div class="field"><label>${tr('Noted documents', 'เอกสารบันทึก')}${star(st.d, 'pitch.noted')}</label><div data-noted>${noted(p.ref)}</div></div>
       <div class="actions"><span class="muted small" data-saved>${savedLine(st.d.pitch[p.ref])}</span>${st.can ? `<button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button>` : ''}</div>
@@ -214,7 +230,7 @@ async function setFinished(ref, finished, btn) {
     const out = await busy(tr('Saving {name}…', 'กำลังบันทึก {name}…', { name: p?.name || ref }), () => call('setFinished', { ref, finished }));
     st.d.pitch[ref] = { ...st.d.pitch[ref], ...out.pitch };
     st.ctx.persist?.();
-    forget('dashboard');
+    forget('dashboard'); forget('boot');
     progress(st.el, st.d, 'pitching'); // v2.21: "Project marked finished" can be a required question
     toast(finished ? tr('Marked as finished', 'ทำเครื่องหมายว่าเสร็จสิ้นแล้ว') : tr('Marked as not finished', 'ยกเลิกเสร็จสิ้นแล้ว'));
   } catch (err) {
@@ -229,7 +245,7 @@ const preToggle = (key) => `<button type="button" class="btn plain pre-toggle" d
   ? tr('Hide Pre-pitch data', 'ซ่อนข้อมูลก่อนการนำเสนอ') : tr('Show Pre-pitch data', 'แสดงข้อมูลก่อนการนำเสนอ')}</button>`;
 function prePeek(ref) {
   if (!openPre.has(ref)) return preToggle(ref);
-  return `${preToggle(ref)}<div class="fb pre-peek"><h4>${tr('Pre-pitch data', 'ข้อมูลก่อนการนำเสนอ')}</h4><dl class="kv">${preRows(st.d.pre?.[ref])}</dl></div>`;
+  return `${preToggle(ref)}<div class="fb pre-peek"><h4>${tr('Pre-pitch data', 'ข้อมูลก่อนการนำเสนอ')}</h4><dl class="kv">${preRows(st.d.pre?.[ref], st.ctx.nameOf)}</dl></div>`;
 }
 function preForm() {
   if (!openPre.has('xl')) return preToggle('xl');
@@ -263,7 +279,7 @@ function onInput(e) {
   const ref = refOf(e); const k = e.target.dataset.k;
   if (!ref || !k) return;
   if (k === 'finalBudget') { liveMoney(e.target); st.form[ref].finalBudget = parseMoney(e.target.value); }
-  if (k === 'summary') st.form[ref].summary = e.target.value;
+  if (k === 'summary' || k === 'disc') st.form[ref][k] = e.target.value;
 }
 
 async function onChange(e) {
@@ -360,7 +376,7 @@ async function save(ref) {
   st.d.pitch[ref] = out.pitch;
   progress(st.el, st.d, 'pitching');
   st.ctx.persist?.();
-  forget('dashboard');
+  forget('dashboard'); forget('boot'); // v2.22: list counts
   st.form[ref] = pick(out.pitch);
   const sec = st.el.querySelector(`.pcard[data-ref="${CSS.escape(ref)}"]`);
   if (sec) { $('[data-saved]', sec).innerHTML = savedLine(out.pitch); $('[data-noted]', sec).innerHTML = noted(ref); $('[data-finish]', sec).innerHTML = finishRow(ref); }

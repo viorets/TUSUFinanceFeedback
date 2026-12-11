@@ -88,11 +88,12 @@ export async function render(page, ctx) {
   const closedOf = (ref) => boot.closed?.[ref] || null;
   const label = (list, code) => { const x = list.find((i) => i.code === code); return x ? (getLang() === 'th' ? x.th : x.en) : code; };
   const stat = (ref) => boot.orgs[ref] || (boot.orgs[ref] = { count: 0, pending: 0, people: [] });
-  // Projects still unfinished (a closed case has none): Pitching + Re-submission together, or each alone.
+  // Projects still unfinished (a closed case has none): every tracked phase together, or each alone (Pre-pitch: v2.22).
   const left = (ref) => (closedOf(ref) ? 0 : stat(ref).pending);
   const leftP = (ref) => (closedOf(ref) ? 0 : stat(ref).pp || 0);
   const leftR = (ref) => (closedOf(ref) ? 0 : stat(ref).rp || 0);
-  const unfinished = (o) => (tab === 'pitch' ? leftP(o.code) : tab === 'resub' ? leftR(o.code) : left(o.code));
+  const leftPre = (ref) => (closedOf(ref) ? 0 : stat(ref).pr || 0);
+  const unfinished = (o) => (tab === 'pitch' ? leftP(o.code) : tab === 'resub' ? leftR(o.code) : tab === 'pre' ? leftPre(o.code) : left(o.code));
   const valKey = () => (tab === 'all' ? F.type : TAB_VAL[tab] || 'proposed');
   const valOf = (o) => VAL[valKey()](stat(o.code));
 
@@ -148,12 +149,13 @@ export async function render(page, ctx) {
     rs: { h: () => tr('Re-submission', 'การส่งแก้ไข'), w: 14, s: (o, s) => s.rs || 0, c: (o, s) => `<td class="small">${resubCell(s)}</td>` },
     pic: { h: () => tr('Person in charge', 'ผู้รับผิดชอบ'), w: 15, s: (o, s) => s.people.map((p) => ctx.nameOf(p)).sort().join(', ') || null, c: (o) => `<td class="small">${pic(o)}</td>` },
     unf: { h: () => tr('Unfinished', 'ยังไม่ครบ'), w: 8, r: 1, s: (o, s) => (s.count || closedOf(o.code) ? left(o.code) : null), c: (o, s) => `<td class="r">${unfCell(o, s, left(o.code))}</td>` },
+    unfPre: { h: () => tr('Unfinished', 'ยังไม่ครบ'), w: 8, r: 1, s: (o, s) => (s.count || closedOf(o.code) ? leftPre(o.code) : null), c: (o, s) => `<td class="r">${unfCell(o, s, leftPre(o.code))}</td>` },
     unfR: { h: () => tr('Unfinished', 'ยังไม่ครบ'), w: 8, r: 1, s: (o, s) => (s.count || closedOf(o.code) ? leftR(o.code) : null), c: (o, s) => `<td class="r">${unfCell(o, s, leftR(o.code))}</td>` },
     case: { h: () => tr('Status', 'สถานะ'), w: 8, s: (o) => (closedOf(o.code) ? 1 : 0), c: (o) => `<td>${status(o)}</td>` },
   };
   const COLSET = {
     all: ['cat', 'name', 'ref', 'n', 'prop', 'p1', 'appr', 'share', 'pic', 'unf', 'case'],
-    pre: ['cat', 'name', 'ref', 'n', 'prop', 'est', 'share', 'pic', 'case'],
+    pre: ['cat', 'name', 'ref', 'n', 'prop', 'est', 'share', 'pic', 'unfPre', 'case'],
     pitch: ['cat', 'name', 'ref', 'n', 'prop', 'appr', 'share', 'next', 'prog', 'pic', 'case'],
     resub: ['cat', 'name', 'ref', 'n', 'prop', 'fin', 'share', 'rs', 'pic', 'unfR', 'case'],
   };
@@ -161,16 +163,16 @@ export async function render(page, ctx) {
   const SUBS = { all: () => tr('All', 'ทั้งหมด'), pending: () => tr('Unfinished', 'ยังไม่ครบ'), done: () => tr('Finished', 'ครบแล้ว') };
 
   // Mini dashboard tiles for the open tab, from the organizations shown.
-  // Tracking line in the phase bar (v2.11, Pitching and Re-submission): projects finished of all, as a meter, and
+  // Tracking line in the phase bar (v2.11, Pitching and Re-submission; Pre-pitch since v2.22): projects finished of all, as a meter, and
   // the organizations still open, for the organizations shown. A closed case counts as finished.
   const track = (list) => {
-    if (tab !== 'pitch' && tab !== 'resub') return '';
-    const left = tab === 'pitch' ? leftP : leftR;
+    if (tab === 'all') return '';
+    const left = tab === 'pitch' ? leftP : tab === 'resub' ? leftR : leftPre;
     const all = list.reduce((t, o) => t + (stat(o.code).count || 0), 0);
     const open = list.reduce((t, o) => t + left(o.code), 0);
     const orgsLeft = list.filter((o) => left(o.code) > 0).length;
     const p = all ? Math.round(((all - open) / all) * 100) : 0;
-    const what = tab === 'pitch' ? tr('finished', 'ที่ครบแล้ว') : tr('decided', 'ที่ตัดสินแล้ว');
+    const what = tab === 'resub' ? tr('decided', 'ที่ตัดสินแล้ว') : tr('finished', 'ที่ครบแล้ว');
     return `<div class="meter" role="meter" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${all - open}" aria-label="${esc(what)}"><i style="width:${p}%"></i></div>
       <span><b>${(all - open).toLocaleString('en-US')} / ${all.toLocaleString('en-US')}</b> ${esc(tr('projects {what} ({p}%)', 'โครงการ{what} ({p}%)', { what, p }))}</span>
       <span class="muted">${orgsLeft ? esc(tr('{n} organizations unfinished', 'ยังไม่ครบ {n} องค์กร', { n: orgsLeft })) : esc(tr('all organizations finished', 'ครบทุกองค์กร'))}</span>`;
@@ -278,8 +280,8 @@ export async function render(page, ctx) {
     paintChips();
     const inRounds = (o) => tab !== 'resub' || !F.rounds.length || (stat(o.code).rounds || []).some((c) => F.rounds.includes(c));
     const q = query.trim().toLowerCase();
-    // Finished / Unfinished filter: Pitching and Re-submission (Pre-pitch is not tracked).
-    const tracked = tab === 'pitch' || tab === 'resub';
+    // Finished / Unfinished filter: every phase tab (Pre-pitch since v2.22).
+    const tracked = tab !== 'all';
     const isDone = (o) => !!closedOf(o.code) || (stat(o.code).count > 0 && !unfinished(o));
     const subKeep = { all: () => true, pending: (o) => unfinished(o) > 0, done: isDone };
     $('#subbar', page).hidden = !tracked;
