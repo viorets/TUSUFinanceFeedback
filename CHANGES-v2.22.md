@@ -96,3 +96,12 @@ Existing rows keep their cells. A page from v2.21 that saves a card keeps its pa
    - **Noted documents:** not ticked.
    - **Note (1. or 2.):** set the way the team wants.
 4. **Clean up:** delete the test deployment and the preview channel.
+
+## Excel boxes (added after the first test)
+
+- **Control → Required:** three new rows, all off by default. Each counts for every project of the organization.
+  - **Pre-pitch:** "Budget form note" and "Budget form marked done".
+  - **Pitching:** "Correct Excel note".
+- **Pre-pitch, Feedback on the budget form:** Note now shows the required star. The box has **Mark as done**, and **Carry notes to Pitching** copies its note into the Correct Excel note.
+- **Pitching, Correct Excel file:** a new **Note** field (one section; new Sheet column `Note` on OrgPitching). The box gets **From Pre-pitch: notes** and **From Pre-pitch: .xlsx**. Mark as finished waits for the note when it is required.
+- **Copy examples:** each section shows the briefed example, and Copy gives the fill-in template.
