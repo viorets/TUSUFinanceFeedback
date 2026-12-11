@@ -769,7 +769,7 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .note-sec { display: grid; gap: 4px; }
 .note-sec + .note-sec { margin-top: 12px; }
 .note-ex { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.note-ex q { font-style: normal; user-select: all; }
+.note-ex q { font-style: normal; user-select: all; white-space: pre-line; }
 .note-ex .note-copy { min-height: 32px; padding: 2px 10px; }
 .notice.earlier .grow { flex: 1; min-width: 220px; }
 .earlier-list { display: block; margin-top: 4px; color: var(--text2); overflow-wrap: anywhere; }

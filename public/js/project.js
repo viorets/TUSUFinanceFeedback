@@ -351,7 +351,7 @@ export const hasOrgPitch = (x) => !!x?.file?.id || has(x?.note);
 export const SEC1 = () => tr('1. Regulations Related', '1. ระเบียบที่เกี่ยวข้อง');
 export const SEC2 = () => tr('2. Discretion Adjustment', '2. ปรับตามดุลยพินิจ');
 // Shown text is the briefed example; Copy gives the fill-in template.
-const EXAMPLES = ['1. รายการงบประมาณที่ … ค่าอาหารเห็นควรปรับลดมื้อละ 50 ตามมติที่ 6 พฤศจิกายน 2569', '1. รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
+const EXAMPLES = ['1. รายการงบประมาณที่ … ค่าอาหารเห็นควรปรับลดมื้อละ 50 ตามมติที่ 6 พฤศจิกายน 2569\n2. รายการงบประมาณที่ … ค่าสถานที่ ตามระเบียบ ข้อที่ … ไม่มีใบเสนอราคาจึงขอให้ทาง….แนบใบ', '1. รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
 const TEMPLATES = ['รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... ตาม', 'รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
 // keys = the two textareas' data-k values; values = their text; max = each one's limit; dis = 'disabled' or ''.
 export function noteSections([k1, k2], [v1, v2], max, dis = '') {
