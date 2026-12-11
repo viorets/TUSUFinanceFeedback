@@ -336,7 +336,9 @@ export const hasOrgPitch = (x) => !!x?.file?.id;
 // so earlier notes read as section 1) and 2. Discretion Adjustment. Each shows an example that can be copied.
 export const SEC1 = () => tr('1. Regulations Related', '1. ระเบียบที่เกี่ยวข้อง');
 export const SEC2 = () => tr('2. Discretion Adjustment', '2. ปรับตามดุลยพินิจ');
-const EXAMPLES = ['รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... ตาม', 'รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
+// Shown text is the briefed example; Copy gives the fill-in template.
+const EXAMPLES = ['1. รายการงบประมาณที่ … ค่าอาหารเห็นควรปรับลดมื้อละ 50 ตามมติที่ 6 พฤศจิกายน 2569', '1. รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
+const TEMPLATES = ['รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... ตาม', 'รายการงบประมาณที่ … ค่า...เห็นควรให้ปรับลด... เนื่องจาก'];
 // keys = the two textareas' data-k values; values = their text; max = each one's limit; dis = 'disabled' or ''.
 export function noteSections([k1, k2], [v1, v2], max, dis = '') {
   const hints = [tr('The regulation the budget does not follow. Example:', 'ระเบียบที่งบประมาณขององค์กรไม่เป็นไปตาม ตัวอย่าง:'),
@@ -348,7 +350,7 @@ export function noteSections([k1, k2], [v1, v2], max, dis = '') {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy]');
   if (!b) return;
-  try { await navigator.clipboard.writeText(EXAMPLES[Number(b.dataset.copy)]); toast(tr('Example copied', 'คัดลอกตัวอย่างแล้ว')); } catch { toast(tr('Couldn’t copy — select the text instead', 'คัดลอกไม่สำเร็จ — เลือกข้อความแทน')); }
+  try { await navigator.clipboard.writeText(TEMPLATES[Number(b.dataset.copy)]); toast(tr('Template copied', 'คัดลอกแบบฟอร์มแล้ว')); } catch { toast(tr('Couldn’t copy — select the text instead', 'คัดลอกไม่สำเร็จ — เลือกข้อความแทน')); }
 });
 // Top of Pre-pitch and Pitching (v2.22): marked files are not sent to the organizations, so marking is optional.
 export const caution = () => `<div class="notice orange" role="note">${icon('alert', 18)}<span class="grow">${tr('Files are not sent to organizations (ชุมนุม). Marking documents is optional.', 'ระบบจะไม่ส่งไฟล์ให้ชุมนุม การมาร์กเอกสารจึงไม่บังคับ')}</span></div>`;
