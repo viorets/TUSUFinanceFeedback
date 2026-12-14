@@ -53,7 +53,7 @@ async function once(action, body, wait) {
 
 // This page's release; keep in step with CODE_VERSION in Code.gs. A page opened before a release keeps running its
 // old code, so when the server answers with another version a lasting notice asks for a reload (once per page).
-const VERSION = 'v2.23';
+const VERSION = 'v2.24';
 let told = false;
 function newVersion(v) {
   if (told || !v || v === VERSION) return;

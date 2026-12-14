@@ -180,6 +180,8 @@ export async function render(page, ctx) {
   };
   const mini = (list) => {
     const sum = (f) => list.reduce((t, o) => t + (f(stat(o.code), o) || 0), 0);
+    // v2.24: budget totals leave Lampang out while the Admin tab excludes it.
+    const bsum = (f) => sum((x, o) => (boot.lampang === false && o.code.startsWith('LP-') ? 0 : f(x, o)));
     const t = (name, v, note = '') => `<div class="kpi"><span>${esc(name)}</span><b class="hero num">${v}</b>${note ? `<p class="muted small">${note}</p>` : ''}</div>`;
     const baht = (v) => `฿${num2(v)}`;
     const nProj = sum((s) => s.count);
@@ -195,12 +197,12 @@ export async function render(page, ctx) {
         <div class="meter${over ? ' over' : ''}" role="meter" aria-valuemin="0" aria-valuemax="${alloc}" aria-valuenow="${v}" aria-label="${esc(tr('Proposed against allocated budget', 'งบที่เสนอเทียบกรอบงบประมาณ'))}"><i style="width:${Math.min(100, (v / alloc) * 100)}%"></i></div>
         ${diff}<p class="muted small">${tr('from Allocated {a}', 'จากกรอบงบประมาณ {a}', { a: `<span class="num">${baht(alloc)}</span>` })}</p></div>`;
     };
-    if (tab === 'pre') return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), sum((s) => s.proposed))
-      + t(tr('Estimated budget', 'งบประมาณที่คาดว่าจะอนุมัติ'), baht(sum((s) => s.est)));
+    if (tab === 'pre') return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), bsum((s) => s.proposed))
+      + t(tr('Estimated budget', 'งบประมาณที่คาดว่าจะอนุมัติ'), baht(bsum((s) => s.est)));
     if (tab === 'pitch') {
       const notYet = sum((s, o) => (closedOf(o.code) ? 0 : s.pp));
       const next = list.map((o) => nextSlot(stat(o.code))).filter(Boolean).sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`))[0];
-      return t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(sum((s) => s.approved)))
+      return t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(bsum((s) => s.approved)))
         + t(tr('Pitched', 'นำเสนอแล้ว'), nProj - notYet, tr('of {n} projects', 'จาก {n} โครงการ', { n: nProj }))
         + t(tr('Not yet pitched', 'ยังไม่ได้นำเสนอ'), notYet)
         + t(tr('Next pitching', 'นำเสนอครั้งถัดไป'), next ? esc(next.date) : '—', next ? esc(`${next.start}${next.end ? `–${next.end}` : ''} · ${timeLeft(next)}`) : '');
@@ -210,10 +212,10 @@ export async function render(page, ctx) {
       const ok = list.filter((o) => approvedNow(stat(o.code))).length;
       return t(tr('Submitted', 'ส่งแล้ว'), sent, tr('{n} not submitted', 'ยังไม่ส่ง {n}', { n: list.length - sent }))
         + t(tr('Approved', 'อนุมัติ'), ok, tr('{n} not approved', 'ยังไม่อนุมัติ {n}', { n: list.length - ok }))
-        + t(tr('Final budget', 'งบประมาณสุดท้าย'), baht(sum((s) => s.fin)));
+        + t(tr('Final budget', 'งบประมาณสุดท้าย'), baht(bsum((s) => s.fin)));
     }
-    return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), sum((s) => s.proposed))
-      + t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(sum((s) => s.approved)))
+    return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), bsum((s) => s.proposed))
+      + t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(bsum((s) => s.approved)))
       + t(tr('Organizations', 'องค์กร'), list.length.toLocaleString('en-US'))
       + t(tr('Projects', 'โครงการ'), nProj.toLocaleString('en-US'));
   };

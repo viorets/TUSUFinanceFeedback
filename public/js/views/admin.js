@@ -140,6 +140,9 @@ function draw(page, ctx, d) {
       <div class="table-actions"><span class="grow"></span><button class="btn primary" id="saveWord">${tr('Save', 'บันทึก')}</button></div></div>
     <p class="foot">${tr('Typed text (Markup), new text boxes and Apply default style in the Word editor use these. Ticked: the PDF editor\'s values, also after they change. Admins and Chiefs can change these.', 'ข้อความที่พิมพ์ (มาร์กอัป) กล่องข้อความใหม่ และ "ใช้รูปแบบมาตรฐาน" ในเครื่องมือแก้ไข Word ใช้ค่าเหล่านี้ ถ้าติ๊ก: ใช้ค่าของเครื่องมือแก้ไข PDF และตามค่าใหม่เมื่อเปลี่ยน ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
 
+  const lampangPart = `${title('chart', tr('Lampang budget', 'งบประมาณศูนย์ลำปาง'))}
+    <div class="group"><label class="row phase-row"><span class="grow">${tr('Include Lampang\'s budget (all phases)', 'รวมงบประมาณศูนย์ลำปาง (ทุกช่วง)')}</span><input type="checkbox" id="lampang" ${ctx.boot?.lampang === false ? '' : 'checked'}></label></div>
+    <p class="foot">${tr('Off: Lampang organizations are left out of the Dashboard, the Organizations list totals and the exports. Saved as soon as it is switched. Admins and Chiefs can change it.', 'ถ้าปิด: ไม่รวมองค์กรศูนย์ลำปางในแดชบอร์ด ยอดรวมในหน้าองค์กร และไฟล์ส่งออก บันทึกทันทีเมื่อสลับ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
   const allocPart = `${title('chart', tr('Allocated budget', 'กรอบงบประมาณ'))}
     <div class="group alloc"><span class="muted">฿</span><input type="text" inputmode="decimal" id="alloc" value="${esc(moneyBox(d.allocated))}" placeholder="0.00" aria-label="${esc(tr('Allocated budget', 'กรอบงบประมาณ'))}">
       <button class="btn primary" id="saveAlloc">${tr('Save', 'บันทึก')}</button></div>
@@ -155,7 +158,7 @@ function draw(page, ctx, d) {
 
   page.innerHTML = `<h1 class="grad">${tr('Admin console', 'คอนโซลผู้ดูแล')}</h1>
     <div class="admin-top">${d.sheetUrl ? `<a class="btn" href="${esc(d.sheetUrl)}" target="_blank" rel="noopener">${icon('ext', 16)}${tr('Open Google Sheet', 'เปิด Google Sheet')}</a>` : ''}</div>
-    ${admin ? exportPart : ''}${usersPart}${phasesPart}${datesPart}${roundsPart}${sizePart}${allocPart}${removedPart}
+    ${admin ? exportPart : ''}${usersPart}${phasesPart}${datesPart}${roundsPart}${sizePart}${allocPart}${lampangPart}${removedPart}
     ${d.log ? logSection() : ''}`;
 
   // Projects in charge: the project counts of the user's organizations (boot data), e.g. "9 (3 orgs)".
@@ -352,6 +355,18 @@ function draw(page, ctx, d) {
     btn.disabled = false;
   };
 
+  $('#lampang', page).onchange = async (e) => {
+    const on = e.target.checked; e.target.disabled = true;
+    try {
+      const out = await saving(() => call('saveLampang', { on }));
+      if (ctx.boot) { ctx.boot.lampang = out.lampang; remember('boot', {}, ctx.boot); }
+      forget('boot'); forget('dashboard');
+      toast(out.lampang ? tr('Lampang\'s budget included', 'รวมงบประมาณศูนย์ลำปางแล้ว') : tr('Lampang\'s budget left out', 'ไม่รวมงบประมาณศูนย์ลำปางแล้ว'));
+    } catch (err) {
+      e.target.checked = !on; toast(err.message, 'bad');
+    }
+    e.target.disabled = false;
+  };
   $('#alloc', page).oninput = (e) => liveMoney(e.target);
   $('#saveAlloc', page).onclick = async (e) => {
     e.target.disabled = true;

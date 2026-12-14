@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.23';
+const CODE_VERSION = 'v2.24';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -142,7 +142,7 @@ const ACTIONS = {
   admin: admin_, saveUsers: saveUsers_, setInCharge: setInCharge_, saveResubmit: saveResubmit_,
   dashboard: dashboard_, saveAllocated: saveAllocated_,
   setOrgStatus: setOrgStatus_, saveTexts: saveTexts_, saveRequired: saveRequired_, savePhases: savePhases_,
-  exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_, saveShowEst: saveShowEst_,
+  exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_, saveShowEst: saveShowEst_, saveLampang: saveLampang_,
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
   saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, renameFile: renameFile_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
@@ -236,14 +236,14 @@ function boot_(req, user) {
       if (orgs[ref] && r.date) orgs[ref].slots.push([r.date, r.start, r.end]);
     });
     users_().forEach(function (u) { u.orgs.forEach(function (ref) { org(ref).people.push(u.email); }); });
-    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_() };
+    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_(), lampang: lampangIn_() };
   });
   // names: display name per email (set in the admin console); the site shows the email where none is set.
   const names = {};
   users_().forEach(function (u) { if (u.name) names[u.email] = u.name; });
   const out = { me: { email: user.email, role: user.role, owner: user.email === owner_(), control: canControl_(user), log: canLog_(user), case: canCase_(user) },
     orgs: core.orgs, removed: core.removed, closed: core.closed, texts: core.texts, required: core.required, phases: core.phases,
-    dates: core.dates, link: core.link, showEst: core.showEst, rounds: core.rounds, master: core.master, names: names };
+    dates: core.dates, link: core.link, showEst: core.showEst, lampang: core.lampang, rounds: core.rounds, master: core.master, names: names };
   // The person-in-charge picker (v2.10: Staff too).
   out.users = users_().filter(function (u) { return u.role; }).map(function (u) { return u.email; });
   return out;
@@ -794,7 +794,7 @@ function resubOut_(r) { return { decision: r['Decision'] || '', feedback: String
 function dashboard_(req, user) {
   return cached_('dash', function () {
     const s = subs_();
-    const removed = hidden_(s.log);
+    const removed = budgetGone_(s);
     const money = function (name, col) {
       const out = {};
       feedbackRows_(name).forEach(function (r) { const v = num_(r[col]); if (v != null) out[r['Project Ref']] = v; });
@@ -870,6 +870,25 @@ function saveAllocated_(req, user) {
   const v = money_(req.allocated);
   setSetting_('Allocated Budget', v, user);
   return { allocated: v === '' ? null : v };
+}
+
+// Include Lampang's budget (v2.24, Admin tab; default included). Off: Lampang (LP-) organizations are left out of the
+// Dashboard, the exports and the Organizations list totals. Admins and Chiefs.
+function lampangIn_() {
+  const r = settings_().filter(function (x) { return x['Key'] === 'Include Lampang'; })[0];
+  return !r || String(r['Value']) !== 'false';
+}
+function saveLampang_(req, user) {
+  need_(user, 'Chief');
+  setSetting_('Include Lampang', req.on === false ? 'false' : 'true', user);
+  return { lampang: lampangIn_() };
+}
+// Organizations left out of budget totals and exports: removed ones, plus Lampang's while it is excluded.
+function budgetGone_(s) {
+  const gone = hidden_(s.log);
+  if (lampangIn_()) return gone;
+  return gone.concat(s.orgs.map(function (o) { return o['Org Ref']; }).concat(s.projects.map(function (p) { return p['Org Ref']; }))
+    .filter(function (r) { return /^LP-/.test(r); }));
 }
 
 // One Settings row (Key | Value | Updated At | Updated By), written over the same key or appended.
@@ -1281,7 +1300,7 @@ function exportData_(req, user) {
   const want = req.phases || {};
   const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
-  const gone = hidden_(s.log);
+  const gone = budgetGone_(s);
   const parts = ['organizations', 'projects'].concat(['prepitch', 'pitching', 'resubmit', 'emails'].filter(function (k) { return want[k]; }));
   const fmt = req.format === 'csv' ? 'CSV' : 'Excel';
   tab_('Export_Log').appendRow([new Date(), user.email, parts.join(', '), fmt]);
@@ -1364,7 +1383,7 @@ function mailData_(req, user) {
   tab_('Export_Log').appendRow([new Date(), user.email, 'mailing', 'Mailing']);
   const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
-  const gone = hidden_(s.log);
+  const gone = budgetGone_(s);
   const pit = byKey_(feedbackRows_('Pitching'), 'Project Ref');
   const xl = byKey_(tabRows_('OrgPitching'), 'Org Ref');
   const links = function (list) { return files_(list).map(function (f) { return driveUrl_(f.id); }).join('\n'); };
