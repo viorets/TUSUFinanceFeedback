@@ -11,4 +11,5 @@ assert.match(ok, /font-family:'TH Sarabun New'/);
 assert.match(ok, /font-size:14pt/);
 assert.match(ok, /text-align:center/);
 assert.match(cellCss({ font: { name: 'ไทยสารบรรณ' } }, [], 1), /font-family:'ไทยสารบรรณ'.*text-align:right/);
+assert.match(cellCss({ font: { name: 'อังสนา' } }, [], 1), /font-family:'อังสนา'/); // Thai vowel and tone marks kept
 console.log('ok xlsx cell css');

@@ -124,7 +124,7 @@ const BORDER = { thin: '1px solid', hair: '1px solid', medium: '2px solid', thic
 export function cellCss(cell, theme, value) {
   const out = []; const f = cell.font || {};
   // v2.26 (security): the font name and alignment come from the file and go into style="…"; keep only safe values.
-  const font = String(f.name || '').replace(/[^\p{L}\p{N} ._-]/gu, '');
+  const font = String(f.name || '').replace(/[^\p{L}\p{M}\p{N} ._-]/gu, '');
   if (font) out.push(`font-family:'${font}',sans-serif`);
   if (+f.size > 0) out.push(`font-size:${+f.size}pt`);
   if (f.bold) out.push('font-weight:bold');
