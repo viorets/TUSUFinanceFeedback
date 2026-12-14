@@ -38,7 +38,9 @@ function withSheet(stored) {
   Object.assign(g, {
     need_() {}, open_() {}, phaseOn_() {}, fresh_() {}, stillOpen_() {}, bump_() {}, demoRow_: () => null,
     project_: (ref) => ({ ref, org: 'RS-ACA-01', name: 'P' }), file_: (f) => f || null,
-    tab_: (name) => ({ name, appendRow: (r) => log.push(r) }),
+    // getRange(at, col).setValue(v): one cell, as markRow_ writes it (kept on top of the last saved row).
+    tab_: (name) => ({ name, appendRow: (r) => log.push(r),
+      getRange: (at, col) => ({ setValue: (v) => { saved[name] = { ...saved[name], [vm.runInContext('TABS', g)[name][col - 1]]: v }; } }) }),
     rowOf_: (sh) => (stored[sh.name] ? 2 : 0), rowAt_: (sh) => stored[sh.name],
     saveRow_: (sh, cols, row) => { saved[sh.name] = Object.fromEntries(cols.map((c) => [c, row[c] ?? ''])); },
   });
@@ -103,13 +105,34 @@ test('Mark as done (Pre-pitch) / finished (Pitching): refused while a required a
   const ok = withSheet({ PrePitch: { 'Feedback Note': '', 'Discretion Adjustment': 'd', 'Approved Budget': 9 } });
   ok.g.setPreFinished_({ ref: 'R1', finished: true }, user);
   assert.ok(ok.saved.PrePitch['Finished At'].getTime());
-  assert.equal(ok.saved.PrePitch['Discretion Adjustment'], 'd');
-  assert.equal(ok.saved.PrePitch['Approved Budget'], 9);
+  assert.equal(ok.saved.PrePitch['Finished By'], 'a@x');
+  // v2.26: only the two Finished cells are written; the answers stay as stored (never rewritten from this read)
+  assert.deepEqual(Object.keys(ok.saved.PrePitch).sort(), ['Finished At', 'Finished By']);
   assert.equal(JSON.stringify(ok.log.at(-1).slice(4)), '["Finished","","Yes"]');
   ok.g.setPreFinished_({ ref: 'R1', finished: false }, user); // undo never needs answers
   const p = withSheet({ Pitching: { 'Summary': 's' } }); // final budget is required by default
   assert.throws(() => p.g.setFinished_({ ref: 'R1', finished: true }, user), /required/);
   void saved; void log;
+});
+
+test('Mark as finished does not write back answers saved at the same moment (v2.26)', () => {
+  // The row this request read is stale: another save already changed Summary in the Sheet.
+  const { g, saved } = withSheet({ Pitching: { 'Summary': 'old', 'Final Approved Budget': 5 }, OrgPitching: { 'Correct Excel File': [{ id: 'f', name: 'a.xlsx' }], 'Note': 'old' },
+    OrgPrePitch: { 'Feedback Note': 'old' } });
+  saved.Pitching = { 'Summary': 'new' }; saved.OrgPitching = { 'Note': 'new' }; saved.OrgPrePitch = { 'Feedback Note': 'new' };
+  g.org__ = (ref) => ({ org: ref });
+  g.setFinished_({ ref: 'R1', finished: true }, user);
+  g.setOrgFinished_({ org: 'RS-ACA-01', finished: true }, user);
+  g.setOrgPreFinished_({ org: 'RS-ACA-01', finished: true }, user);
+  assert.equal(saved.Pitching['Summary'], 'new');
+  assert.equal(saved.OrgPitching['Note'], 'new');
+  assert.equal(saved.OrgPrePitch['Feedback Note'], 'new');
+  assert.ok(saved.Pitching['Finished At'] && saved.OrgPitching['Finished At'] && saved.OrgPrePitch['Finished At']);
+  // No row yet: the whole new row is added.
+  const n = withSheet({});
+  n.g.org__ = (ref) => ({ org: ref });
+  n.g.setOrgPreFinished_({ org: 'RS-ACA-01', finished: true }, user);
+  assert.equal(n.saved.OrgPrePitch['Org Ref'], 'RS-ACA-01');
 });
 
 test('Export note columns: merged with n blank lines (empty side skipped) or two columns', () => {
@@ -148,7 +171,7 @@ test('Excel cards: Mark as done needs the required note; saves keep the note and
   assert.throws(() => g.setOrgPreFinished_({ org: 'RS-ACA-01', finished: true }, user), /required/);
   g.saveOrgPrePitch_({ org: 'RS-ACA-01', data: { note: 'n', file: null } }, user);
   g.setOrgFinished_({ org: 'RS-ACA-01', finished: true }, user);
-  assert.equal(saved.OrgPitching['Note'], 'keep me');
+  assert.ok(!('Note' in saved.OrgPitching), 'Mark as finished never writes the note (v2.26)');
   g.saveOrgPitching_({ org: 'RS-ACA-01', data: { excel: null } }, user); // the editor's save sends no note
   assert.equal(saved.OrgPitching['Note'], 'keep me');
 });

@@ -637,7 +637,7 @@ function setFinished_(req, user) {
     'Finished At': is ? now : '', 'Finished By': is ? user.email : '', 'Discretion Adjustment': old['Discretion Adjustment'] || '',
   };
   stillOpen_(p.org);
-  saveRow_(sh, TABS.Pitching, row, at);
+  markRow_(sh, TABS.Pitching, row, at);
   tab_('Pitching_Log').appendRow([now, user.email, p.ref, p.org, 'Finished', was, is]);
   bump_('Pitching', 'Pitching_Log');
   return { pitch: pitchOut_(row), changed: 1 };
@@ -663,7 +663,7 @@ function setPreFinished_(req, user) {
     'Finished At': is ? now : '', 'Finished By': is ? user.email : '',
   });
   stillOpen_(p.org);
-  saveRow_(sh, TABS.PrePitch, row, at);
+  markRow_(sh, TABS.PrePitch, row, at);
   tab_('PrePitch_Log').appendRow([now, user.email, p.ref, p.org, 'Finished', was, is]);
   bump_('PrePitch', 'PrePitch_Log');
   return { pre: preOut_(row), changed: 1 };
@@ -717,7 +717,7 @@ function setOrgFinished_(req, user) {
   const row = { 'Org Ref': o.org, 'Correct Excel File': files_(old['Correct Excel File']), 'Updated At': old['Updated At'] || '', 'Updated By': old['Updated By'] || '',
     'Finished At': is ? now : '', 'Finished By': is ? user.email : '', 'Note': old['Note'] || '' };
   stillOpen_(o.org);
-  saveRow_(sh, TABS.OrgPitching, row, at);
+  markRow_(sh, TABS.OrgPitching, row, at);
   tab_('Pitching_Log').appendRow([now, user.email, '', o.org, 'Correct Excel finished', was, is]);
   bump_('OrgPitching', 'Pitching_Log');
   return { orgPitch: orgPitchOut_(row), changed: 1 };
@@ -740,7 +740,7 @@ function setOrgPreFinished_(req, user) {
   const row = Object.assign({}, old, { 'Org Ref': o.org, 'Budget Form Feedback File': files_(old['Budget Form Feedback File']),
     'Finished At': is ? now : '', 'Finished By': is ? user.email : '' });
   stillOpen_(o.org);
-  saveRow_(sh, TABS.OrgPrePitch, row, at);
+  markRow_(sh, TABS.OrgPrePitch, row, at);
   tab_('PrePitch_Log').appendRow([now, user.email, '', o.org, 'Budget form finished', was, is]);
   bump_('OrgPrePitch', 'PrePitch_Log');
   return { orgPre: orgPreOut_(row), changed: 1 };
@@ -2129,6 +2129,14 @@ function saveRow_(sh, cols, row, at) {
   at = at || rowOf_(sh, key);
   if (at) { writeRow_(sh, at, cols, row); return; }
   locked_(function () { writeRow_(sh, rowOf_(sh, key) || sh.getLastRow() + 1, cols, row); });
+}
+
+// "Mark as done / finished" (v2.26, data integrity): an existing row gets only its Finished At / By cells, so a card
+// saved at the same moment keeps its answers (the whole row used to be written back from this request's older read).
+// No row yet: the whole new row, as saveRow_ adds it (under the lock).
+function markRow_(sh, cols, row, at) {
+  if (!at) return saveRow_(sh, cols, row, at);
+  ['Finished At', 'Finished By'].forEach(function (c) { sh.getRange(at, cols.indexOf(c) + 1).setValue(row[c]); });
 }
 
 function writeRow_(sh, at, cols, row) {
