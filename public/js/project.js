@@ -177,6 +177,7 @@ export const projNo = (ref) => Number(String(ref).match(/-P(\d+)$/)?.[1]) || '';
 export const QUESTIONS = [
   // v2.22: Pre-pitch is tracked: its note (1. or 2. filled) and "Mark as done"
   { id: 'pre.note', tab: 'prepitch', req: true, label: () => tr('Note (1. or 2.)', 'บันทึก (ข้อ 1. หรือ 2.)') },
+  { id: 'pre.approvedBudget', tab: 'prepitch', req: false, label: () => tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ') },
   { id: 'pre.finished', tab: 'prepitch', req: false, label: () => tr('Project marked done', 'ทำเครื่องหมายโครงการว่าเสร็จแล้ว') },
   // v2.22: the Excel boxes (one per organization, count for each of its projects)
   { id: 'pre.formNote', tab: 'prepitch', req: false, label: () => tr('Budget form note', 'บันทึกแบบฟอร์มงบประมาณ') },
@@ -259,7 +260,8 @@ export const MISSING = (d, p) => {
     || (isReq(d, 'pitch.noted') && !(x.noted || []).length);
 };
 // Required answers of a Pre-pitch card still empty (what "Mark as done" waits for).
-export const PRE_MISSING = (d, p) => isReq(d, 'pre.note') && !noted(d.pre?.[p.ref]);
+export const PRE_MISSING = (d, p) => (isReq(d, 'pre.note') && !noted(d.pre?.[p.ref]))
+  || (isReq(d, 'pre.approvedBudget') && d.pre?.[p.ref]?.approvedBudget == null);
 // The Excel boxes' required note (v2.22): what their "Mark as done / finished" waits for.
 export const FORM_MISSING = (d) => isReq(d, 'pre.formNote') && !noted(d.orgPre);
 export const XL_MISSING = (d) => isReq(d, 'pitch.excelNote') && !noted(d.orgPitch);

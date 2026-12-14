@@ -120,7 +120,7 @@ const TABS = {
 // Keep in step with QUESTIONS in public/js/project.js.
 // v2.22: Pre-pitch is tracked again: its note (section 1 or 2) and "Mark as done".
 const QUESTIONS = {
-  'pre.note': true, 'pre.finished': false,
+  'pre.note': true, 'pre.finished': false, 'pre.approvedBudget': false, // the Pre-pitch Estimated Approved budget
   'pitch.summary': false, 'pitch.finalBudget': true, 'pitch.noted': false, 'resub.decision': true,
   // v2.21: the project marked finished; the organization's Correct Excel file marked finished (counts for each project)
   'pitch.finished': false, 'pitch.excelFinished': false,
@@ -1558,7 +1558,10 @@ function schedule_() {
 // Pre-pitch "finished" (kept for the row data; not tracked since v2.2): Approved budget filled, and .docx and PDF
 // each Yes, or No with a feedback file in that field.
 // Required answers still empty (what "Mark as done / finished" waits for; MISSING in project.js).
-function preMissing_(r) { return isReq_('pre.note') && !noted_(r['Feedback Note'], r['Discretion Adjustment']); }
+function preMissing_(r) {
+  return (isReq_('pre.note') && !noted_(r['Feedback Note'], r['Discretion Adjustment']))
+    || (isReq_('pre.approvedBudget') && num_(r['Approved Budget']) == null);
+}
 function pitchMissing_(r) {
   return (isReq_('pitch.summary') && !noted_(r['Summary'], r['Discretion Adjustment'])) // v2.22: 1. or 2.
     || (isReq_('pitch.finalBudget') && num_(r['Final Approved Budget']) == null)
