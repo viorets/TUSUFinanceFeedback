@@ -51,7 +51,7 @@ function draw(el, d) {
   // Org code = <campus>-<category>-<nn>, so both come from the code (works for every project).
   const sum = (list, part) => list.map((x, i) => ({ x, color: `var(--c${i % SLOTS})`, v: ps.filter((p) => p.org.split('-')[part] === x.code).reduce((a, p) => a + p.budget, 0) }));
 
-  el.innerHTML = `<div class="kpis">
+  el.innerHTML = `<div class="kpis">${d.lampang === false ? `<p class="muted small" style="grid-column:1/-1">${tr('Lampang not included (Admin tab)', 'ไม่รวมศูนย์ลำปาง (แท็บผู้ดูแล)')}</p>` : ''}
       ${tile(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), total, d.allocated, tr('{n} projects', '{n} โครงการ', { n: ps.length }))}
       ${tile(tr('Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติ'), sumOf(ps, 'approved'), d.allocated, `${tr('Pre-pitch', 'ก่อนการนำเสนอ')} · ${of('approved')}`)}
       ${tile(tr('Pitched budget', 'งบประมาณหลังการนำเสนอ'), sumOf(ps, 'pitched'), d.allocated, `${tr('Final approved budget at pitching', 'งบประมาณอนุมัติขั้นสุดท้ายจากการนำเสนอ')} · ${of('pitched')}`)}

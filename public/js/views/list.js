@@ -300,7 +300,7 @@ export async function render(page, ctx) {
     const pending = shown.filter((o) => left(o.code) > 0).length;
     $('#sum', page).innerHTML = tr('{n} organizations · ', '{n} องค์กร · ', { n: shown.length })
       + (pending ? `<b class="warn">${tr('{n} with unfinished projects', '{n} องค์กรมีโครงการที่ยังไม่ครบ', { n: pending })}</b>` : tr('all projects finished', 'ทุกโครงการครบแล้ว'));
-    $('#mini', page).innerHTML = mini(shown);
+    $('#mini', page).innerHTML = mini(shown) + (boot.lampang === false ? `<p class="muted small" style="grid-column:1/-1">${tr('Lampang not included (Admin tab)', 'ไม่รวมศูนย์ลำปาง (แท็บผู้ดูแล)')}</p>` : '');
     $('#track', page).innerHTML = track(shown);
     const keys = COLSET[tab];
     // Sort by: the open tab's columns; another tab's column (or an old choice) falls back to RefCode.

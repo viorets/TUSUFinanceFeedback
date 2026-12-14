@@ -806,7 +806,7 @@ function dashboard_(req, user) {
     tabRows_('Resubmission').forEach(function (r) { if (r['Decision']) decision[r['Project Ref']] = r['Decision']; });
     const or = function (o, k) { return k in o ? o[k] : null; };
     return {
-      allocated: allocated_(),
+      allocated: allocated_(), lampang: lampangIn_(),
       projects: s.projects.filter(function (p) { return removed.indexOf(p['Org Ref']) < 0; }).map(function (p) {
         const ref = p['Project Ref'];
         return { ref: ref, org: p['Org Ref'], name: p['Project Name'], budget: num_(p['Budget']) || 0,
