@@ -36,7 +36,7 @@ function withSheet(stored) {
   const g = load();
   const saved = {}; const log = [];
   Object.assign(g, {
-    need_() {}, open_() {}, phaseOn_() {}, fresh_() {}, stillOpen_() {}, bump_() {}, demoRow_: () => null,
+    need_() {}, open_() {}, phaseOn_() {}, fresh_() {}, stillOpen_() {}, bump_() {},
     project_: (ref) => ({ ref, org: 'RS-ACA-01', name: 'P' }), file_: (f) => f || null,
     // getRange(at, col).setValue(v): one cell, as markRow_ writes it (kept on top of the last saved row).
     tab_: (name) => ({ name, appendRow: (r) => log.push(r),

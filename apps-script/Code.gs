@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.25';
+const CODE_VERSION = 'v2.26';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -179,7 +179,7 @@ function doGet(e) {
 function boot_(req, user) {
   const core = cached_('boot', function () {
     const s = subs_();
-    const pitch = byKey_(feedbackRows_('Pitching'), 'Project Ref');
+    const pitch = byKey_(tabRows_('Pitching'), 'Project Ref');
     const xlRows = byKey_(tabRows_('OrgPitching'), 'Org Ref'); // v2.21: Correct Excel finished (pitchDone_)
     const resub = byKey_(tabRows_('Resubmission'), 'Project Ref');
     const ph = phases_();
@@ -191,7 +191,7 @@ function boot_(req, user) {
     // pitched budgets (the final budget), ver / vers = submission versions (with their round code),
     // slots = the pitching slots of its projects.
     // v2.13: rounds = the Re-Submission round codes it submitted in, rs = how many.
-    const pre = byKey_(feedbackRows_('PrePitch'), 'Project Ref');
+    const pre = byKey_(tabRows_('PrePitch'), 'Project Ref');
     const formRows = byKey_(tabRows_('OrgPrePitch'), 'Org Ref'); // v2.22: the budget-form box (preDone_)
     const org = function (ref) {
       return orgs[ref] || (orgs[ref] = { count: 0, pending: 0, at: '', people: [], proposed: 0, approved: null, est: 0, pp: 0, rp: 0, ok: 0, fin: null,
@@ -267,11 +267,11 @@ function org_(req, user) {
       });
     const refs = projects.map(function (p) { return p.ref; });
     const pre = {};
-    feedbackRows_('PrePitch').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) pre[r['Project Ref']] = preOut_(r); });
+    tabRows_('PrePitch').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) pre[r['Project Ref']] = preOut_(r); });
     const pitch = {};
-    feedbackRows_('Pitching').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) pitch[r['Project Ref']] = pitchOut_(r); });
+    tabRows_('Pitching').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) pitch[r['Project Ref']] = pitchOut_(r); });
     const resub = {};
-    resubRows_().forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) resub[r['Project Ref']] = resubOut_(r); });
+    tabRows_('Resubmission').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) resub[r['Project Ref']] = resubOut_(r); });
     const slots = {};
     schedule_().forEach(function (r) { if (refs.indexOf(r.ref) >= 0) slots[r.ref] = r; });
     // Re-submitted data (v2.13): the organization's latest Re-Submission round and its projects, by Project Ref.
@@ -779,8 +779,6 @@ function saveResubmit_(req, user) {
   return { resub: resubOut_(row) };
 }
 
-// Resubmission rows, read once per request.
-function resubRows_() { return tabRows_('Resubmission'); }
 // Settings rows (allocated budget, required questions, phases, extra tab).
 function settings_() { return tabRows_('Settings'); }
 
@@ -797,7 +795,7 @@ function dashboard_(req, user) {
     const removed = budgetGone_(s);
     const money = function (name, col) {
       const out = {};
-      feedbackRows_(name).forEach(function (r) { const v = num_(r[col]); if (v != null) out[r['Project Ref']] = v; });
+      tabRows_(name).forEach(function (r) { const v = num_(r[col]); if (v != null) out[r['Project Ref']] = v; });
       return out;
     };
     const approved = money('PrePitch', 'Approved Budget');
@@ -1342,7 +1340,7 @@ function exportData_(req, user) {
     });
   }
   if (want.prepitch) {
-    const pre = byKey_(feedbackRows_('PrePitch'), 'Project Ref');
+    const pre = byKey_(tabRows_('PrePitch'), 'Project Ref');
     out.prepitch = projects.map(function (p) {
       const r = pre[p['Project Ref']] || {};
       return dropDocs_(Object.assign({ 'Project Ref': p['Project Ref'], 'Estimated Approved Budget': num_(r['Approved Budget']), 'Docx Approved': r['Docx Approved'] || '',
@@ -1353,7 +1351,7 @@ function exportData_(req, user) {
     });
   }
   if (want.pitching) {
-    const pit = byKey_(feedbackRows_('Pitching'), 'Project Ref');
+    const pit = byKey_(tabRows_('Pitching'), 'Project Ref');
     // Correct Excel file: one per organization (v2.9), on the Organizations sheet; v2.10 repeats it on each Pitching row.
     const xl = byKey_(tabRows_('OrgPitching'), 'Org Ref');
     if (docs) orgs.forEach(function (o) { o['Correct Excel File'] = links((xl[o['Org Ref']] || {})['Correct Excel File']); });
@@ -1389,7 +1387,7 @@ function mailData_(req, user) {
   const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
   const gone = budgetGone_(s, req.lampang);
-  const pit = byKey_(feedbackRows_('Pitching'), 'Project Ref');
+  const pit = byKey_(tabRows_('Pitching'), 'Project Ref');
   const xl = byKey_(tabRows_('OrgPitching'), 'Org Ref');
   const links = function (list) { return files_(list).map(function (f) { return driveUrl_(f.id); }).join('\n'); };
   const pct = function (a, b) { return b ? Math.round(a / b * 10000) / 100 : null; };
@@ -1713,9 +1711,6 @@ function roundOf_(r) {
   return k.indexOf('_') > 0 ? k.slice(0, k.lastIndexOf('_')) : '';
 }
 function orgKey_(r) { return roundOf_(r) + '_' + r['Org Ref']; }
-
-// Our PrePitch / Pitching rows.
-function feedbackRows_(name) { return tabRows_(name); }
 
 // The project as it stands in the latest submission; the organization always comes from here, never from the client.
 function project_(ref) {
@@ -2102,12 +2097,6 @@ function byKey_(rows, key) {
   return o;
 }
 
-// Write `row` (object) over the row with the same Project Ref, or append it.
-function upsert_(sh, all, cols, row) {
-  const i = all.map(function (r) { return r['Project Ref']; }).indexOf(row['Project Ref']);
-  writeRow_(sh, i >= 0 ? i + 2 : sh.getLastRow() + 1, cols, row);
-}
-
 // Sheet row number of a key (Project Ref / Org Ref, from the first column), 0 = none.
 function rowOf_(sh, ref) {
   const n = sh.getLastRow() - 1;
@@ -2442,13 +2431,13 @@ function slotFile_(org, slot) {
   if (/^doc:/.test(slot)) return { id: '', adds: true }; // v2.21: an edited document is added, never replaces
   let m = slot.match(/^pre:(.+):(pdf|docx)$/);
   if (m) {
-    const r = feedbackRows_('PrePitch').filter(function (x) { return x['Project Ref'] === m[1]; })[0];
+    const r = tabRows_('PrePitch').filter(function (x) { return x['Project Ref'] === m[1]; })[0];
     const o = r ? preOut_(r) : null;
     return one(o && (m[2] === 'pdf' ? o.pdfFile : o.docxFile), o);
   }
   m = slot.match(/^noted:([^:]+)(?::(pdf|docx))?$/);
   if (m) {
-    const r = feedbackRows_('Pitching').filter(function (x) { return x['Project Ref'] === m[1]; })[0];
+    const r = tabRows_('Pitching').filter(function (x) { return x['Project Ref'] === m[1]; })[0];
     const o = r ? pitchOut_(r) : null; const list = o ? o.noted : [];
     if (m[2]) return one(list.filter(function (f) { return notedKind_(f.name) === (m[2] === 'pdf' ? 'pdf' : 'word'); })[0], o);
     return { id: list.length ? list[list.length - 1].id : '', count: list.length, at: o ? o.at : '', by: o ? o.by : '', adds: true };
