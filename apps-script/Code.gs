@@ -888,9 +888,10 @@ function saveLampang_(req, user) {
   return { lampang: lampangIn_() };
 }
 // Organizations left out of budget totals and exports: removed ones, plus Lampang's while it is excluded.
-function budgetGone_(s) {
+// v2.26: include = the export's own "Include Lampang organizations" choice; not sent = the Admin switch.
+function budgetGone_(s, include) {
   const gone = hidden_(s.log);
-  if (lampangIn_()) return gone;
+  if (include === true || (include !== false && lampangIn_())) return gone;
   return gone.concat(s.orgs.map(function (o) { return o['Org Ref']; }).concat(s.projects.map(function (p) { return p['Org Ref']; }))
     .filter(function (r) { return /^LP-/.test(r); }));
 }
@@ -1304,7 +1305,7 @@ function exportData_(req, user) {
   const want = req.phases || {};
   const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
-  const gone = budgetGone_(s);
+  const gone = budgetGone_(s, req.lampang);
   const parts = ['organizations', 'projects'].concat(['prepitch', 'pitching', 'resubmit', 'emails'].filter(function (k) { return want[k]; }));
   const fmt = req.format === 'csv' ? 'CSV' : 'Excel';
   tab_('Export_Log').appendRow([new Date(), user.email, parts.join(', '), fmt]);
@@ -1387,7 +1388,7 @@ function mailData_(req, user) {
   tab_('Export_Log').appendRow([new Date(), user.email, 'mailing', 'Mailing']);
   const merge = mergeOf_(req.merge); const docs = req.docs === true;
   const s = subs_();
-  const gone = budgetGone_(s);
+  const gone = budgetGone_(s, req.lampang);
   const pit = byKey_(feedbackRows_('Pitching'), 'Project Ref');
   const xl = byKey_(tabRows_('OrgPitching'), 'Org Ref');
   const links = function (list) { return files_(list).map(function (f) { return driveUrl_(f.id); }).join('\n'); };

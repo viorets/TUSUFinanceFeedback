@@ -135,6 +135,18 @@ test('Mark as finished does not write back answers saved at the same moment (v2.
   assert.equal(n.saved.OrgPrePitch['Org Ref'], 'RS-ACA-01');
 });
 
+test('Lampang in exports: the export choice wins; none sent follows the Admin switch (v2.26)', () => {
+  const g = load();
+  const s = { log: [], orgs: [{ 'Org Ref': 'LP-ART-01' }, { 'Org Ref': 'RS-ACA-01' }], projects: [{ 'Org Ref': 'LP-SPT-02' }] };
+  g.hidden_ = () => ['RS-OLD-01'];
+  g.lampangIn_ = () => false;
+  assert.deepEqual([...g.budgetGone_(s)], ['RS-OLD-01', 'LP-ART-01', 'LP-SPT-02']);
+  assert.deepEqual([...g.budgetGone_(s, true)], ['RS-OLD-01']);
+  g.lampangIn_ = () => true;
+  assert.deepEqual([...g.budgetGone_(s)], ['RS-OLD-01']);
+  assert.deepEqual([...g.budgetGone_(s, false)], ['RS-OLD-01', 'LP-ART-01', 'LP-SPT-02']);
+});
+
 test('Export note columns: merged with n blank lines (empty side skipped) or two columns', () => {
   const g = load();
   const j = (o) => JSON.stringify(o);
