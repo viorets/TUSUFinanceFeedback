@@ -123,8 +123,10 @@ const BORDER = { thin: '1px solid', hair: '1px solid', medium: '2px solid', thic
 // A cell's own look as CSS: font, fill, borders, alignment, wrapping.
 export function cellCss(cell, theme, value) {
   const out = []; const f = cell.font || {};
-  if (f.name) out.push(`font-family:'${f.name}',sans-serif`);
-  if (f.size) out.push(`font-size:${f.size}pt`);
+  // v2.26 (security): the font name and alignment come from the file and go into style="…"; keep only safe values.
+  const font = String(f.name || '').replace(/[^\p{L}\p{N} ._-]/gu, '');
+  if (font) out.push(`font-family:'${font}',sans-serif`);
+  if (+f.size > 0) out.push(`font-size:${+f.size}pt`);
   if (f.bold) out.push('font-weight:bold');
   if (f.italic) out.push('font-style:italic');
   const deco = [f.underline && 'underline', f.strike && 'line-through'].filter(Boolean); if (deco.length) out.push(`text-decoration:${deco.join(' ')}`);
@@ -133,7 +135,7 @@ export function cellCss(cell, theme, value) {
   const b = cell.border || {};
   for (const side of ['top', 'right', 'bottom', 'left']) { const e = b[side]; if (e?.style) out.push(`border-${side}:${BORDER[e.style] || '1px solid'} ${cssColor(e.color, theme) || '#000'}`); }
   const a = cell.alignment || {};
-  const h = a.horizontal && a.horizontal !== 'general' ? ({ centerContinuous: 'center', distributed: 'justify', fill: 'left' }[a.horizontal] || a.horizontal) : typeof value === 'number' ? 'right' : 'left';
+  const h = a.horizontal && a.horizontal !== 'general' ? ({ centerContinuous: 'center', distributed: 'justify', fill: 'left', left: 'left', center: 'center', right: 'right', justify: 'justify' }[a.horizontal] || 'left') : typeof value === 'number' ? 'right' : 'left';
   out.push(`text-align:${h}`, `justify-content:${h === 'right' ? 'flex-end' : h === 'center' ? 'center' : 'flex-start'}`);
   out.push(`align-items:${a.vertical === 'top' ? 'flex-start' : a.vertical === 'middle' ? 'center' : 'flex-end'}`);
   if (a.wrapText) out.push('white-space:pre-wrap', 'overflow-wrap:anywhere');

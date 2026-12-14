@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node tools/test-server.mjs # server rules (Code.gs); a failure stops the deploy
+      - run: node tools/test-xlsx-css.mjs # Excel cell styles stay safe (v2.26)
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
