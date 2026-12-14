@@ -1,8 +1,8 @@
 // Organization detail: compact master-data header (with Closed / Unclosed and Print), then three tabs
 // (Pre-pitch · Pitching · Re-submission). One `org` call loads everything; each tab's code is imported only when that
 // tab is opened. A closed organization's tabs are read-only for everyone (the server refuses its writes too).
-// The header also shows the budget totals, as on the list: proposed (projects' budgets) and approved (Pitching final
-// approved budgets); they repaint after each save.
+// The header also shows the budget totals, as on the list: proposed (projects' budgets), estimated (Pre-pitch saved
+// budgets) and approved (Pitching final approved budgets); they repaint after each save.
 import { tr, getLang } from '../i18n.js';
 import { $, esc, icon, phoneFmt, dateTimeFmt, toast, num2 } from '../ui.js';
 import { cached, peek, remember } from '../api.js';
@@ -84,9 +84,12 @@ export const statusPill = (closed) => (closed ? `<span class="pill closed">${ico
 function paintTabs() {
   const { page, ref, data, tab } = state;
   const fins = data.projects.map((p) => data.pitch?.[p.ref]?.finalBudget).filter((v) => v != null && v !== '' && Number.isFinite(+v));
+  // Pre-pitch Estimated Approved budgets as saved (Mark as done not needed).
+  const ests = data.projects.map((p) => data.pre?.[p.ref]?.approvedBudget).filter((v) => v != null && v !== '' && Number.isFinite(+v));
   const money = (v) => (v == null ? '—' : `฿${num2(v)}`);
   $('#totals', page).innerHTML = `<div><dt>${tr('Pitch#1 Approved Budget:', 'งบประมาณที่อนุมัติ Pitch#1:')}</dt><dd>${money(COUNCIL[ref] ?? null)}</dd></div>
     <div><dt>${tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอรวม')}</dt><dd>${data.projects.length ? money(data.projects.reduce((t, p) => t + (+p.budget || 0), 0)) : '—'}</dd></div>
+    <div><dt>${tr('Total Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติรวม')}</dt><dd>${money(ests.length ? ests.reduce((t, v) => t + +v, 0) : null)}</dd></div>
     <div><dt>${tr('Total approved budget', 'งบประมาณที่อนุมัติรวม')}</dt><dd>${money(fins.length ? fins.reduce((t, v) => t + +v, 0) : null)}</dd></div>`;
   // v2.22: only the phases switched on (all three when every one is off, each then showing "Pending Phase").
   const on = Object.keys(TABS).filter((k) => phaseOn(data, k));
