@@ -145,8 +145,9 @@ function draw(page, ctx, d) {
     <p class="foot">${tr('Off: Lampang organizations are left out of the Dashboard, the Organizations list totals and the exports. Saved as soon as it is switched. Admins and Chiefs can change it.', 'ถ้าปิด: ไม่รวมองค์กรศูนย์ลำปางในแดชบอร์ด ยอดรวมในหน้าองค์กร และไฟล์ส่งออก บันทึกทันทีเมื่อสลับ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
   const allocPart = `${title('chart', tr('Allocated budget', 'กรอบงบประมาณ'))}
     <div class="group alloc"><span class="muted">฿</span><input type="text" inputmode="decimal" id="alloc" value="${esc(moneyBox(d.allocated))}" placeholder="0.00" aria-label="${esc(tr('Allocated budget', 'กรอบงบประมาณ'))}">
+      <span class="muted">${tr('Lampang', 'ลำปาง')} ฿</span><input type="text" inputmode="decimal" id="allocLp" value="${esc(moneyBox(d.allocatedLp))}" placeholder="0.00" aria-label="${esc(tr('Lampang allocated budget', 'กรอบงบประมาณศูนย์ลำปาง'))}">
       <button class="btn primary" id="saveAlloc">${tr('Save', 'บันทึก')}</button></div>
-    <p class="foot">${tr('The Dashboard compares the total proposed budget and the final budget with this amount. Admins and Chiefs can change it.', 'แดชบอร์ดเปรียบเทียบงบประมาณที่เสนอทั้งหมดและงบประมาณอนุมัติขั้นสุดท้ายกับจำนวนนี้ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
+    <p class="foot">${tr('The Dashboard compares the total proposed budget and the final budget with this amount. The Lampang amount is used by the Lampang card on the Organizations list while Lampang is left out. 0 or empty: only the total is shown. Admins and Chiefs can change it.', 'แดชบอร์ดเปรียบเทียบงบประมาณที่เสนอทั้งหมดและงบประมาณอนุมัติขั้นสุดท้ายกับจำนวนนี้ ยอดของลำปางใช้กับการ์ดลำปางในหน้าองค์กรเมื่อไม่รวมศูนย์ลำปาง ถ้าเป็น 0 หรือว่าง จะแสดงเฉพาะยอดรวม ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
 
   // Removed on the pitching site: hidden from our list unless added back (v2.7).
   const removedPart = `${title('eye', tr('Organizations removed on the pitching site', 'องค์กรที่ถูกนำออกในเว็บไซต์เสนองบ'))}
@@ -368,12 +369,14 @@ function draw(page, ctx, d) {
     e.target.disabled = false;
   };
   $('#alloc', page).oninput = (e) => liveMoney(e.target);
+  $('#allocLp', page).oninput = (e) => liveMoney(e.target);
   $('#saveAlloc', page).onclick = async (e) => {
     e.target.disabled = true;
     try {
-      const out = await saving(() => call('saveAllocated', { allocated: parseMoney($('#alloc', page).value) }));
+      const out = await saving(() => call('saveAllocated', { allocated: parseMoney($('#alloc', page).value), lampang: parseMoney($('#allocLp', page).value) }));
       $('#alloc', page).value = moneyBox(out.allocated);
-      d.allocated = out.allocated;
+      $('#allocLp', page).value = moneyBox(out.allocatedLp);
+      d.allocated = out.allocated; d.allocatedLp = out.allocatedLp;
       remember('admin', {}, d); forget('admin');
       forget('dashboard');
       toast(tr('Allocated budget saved', 'บันทึกกรอบงบประมาณแล้ว'));

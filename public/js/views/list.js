@@ -31,6 +31,7 @@ import { timeline, bindTimeline } from '../timeline.js';
 
 let query = '';
 let alloc = null; // allocated budget (กรอบงบประมาณ) from the dashboard read; null = not set or not readable
+let allocLp = null; // Lampang's own allocated budget (v2.25), for the Lampang card
 let tab = 'all'; // all | pre | pitch | resub
 let sub = 'all'; // Pitching and Re-submission: all | pending | done
 // Filters: cats / camps / rounds = codes picked (none picked = no filter); pics = persons in charge picked: NONE, ME
@@ -93,8 +94,10 @@ export async function render(page, ctx) {
   const leftP = (ref) => (closedOf(ref) ? 0 : stat(ref).pp || 0);
   const leftR = (ref) => (closedOf(ref) ? 0 : stat(ref).rp || 0);
   const leftPre = (ref) => (closedOf(ref) ? 0 : stat(ref).pr || 0);
-  const unfinished = (o) => (tab === 'pitch' ? leftP(o.code) : tab === 'resub' ? leftR(o.code) : tab === 'pre' ? leftPre(o.code) : left(o.code));
-  const valKey = () => (tab === 'all' ? F.type : TAB_VAL[tab] || 'proposed');
+  // v2.25: the All tab shows the latest phase switched on (its tiles and columns); none on = the All view.
+  const view = () => (tab === 'all' ? ['resub', 'pitch', 'pre'].find((k) => phaseOn(boot, PHASE_OF[k])) || 'all' : tab);
+  const unfinished = (o) => { const v = view(); return v === 'pitch' ? leftP(o.code) : v === 'resub' ? leftR(o.code) : v === 'pre' ? leftPre(o.code) : left(o.code); };
+  const valKey = () => (view() === 'all' ? F.type : TAB_VAL[view()] || 'proposed');
   const valOf = (o) => VAL[valKey()](stat(o.code));
 
   const money = (v) => (v == null ? '—' : num2(v));
@@ -187,37 +190,43 @@ export async function render(page, ctx) {
     const nProj = sum((s) => s.count);
     // Proposed total + a meter against the allocated budget (no %; over the allocation = full bar in the warning colour).
     // Below the meter: the difference (over in the warning colour, or what is left), then "from Allocated ฿…" on its own line.
-    const allocCard = (name, v) => {
-      if (alloc == null || !(alloc > 0)) return t(name, baht(v));
-      const over = v > alloc;
+    // v2.25: every budget tile; a = the allocation it is measured against (0 or empty: the total only).
+    const allocCard = (name, v, a = alloc, note = '') => {
+      if (a == null || !(a > 0)) return t(name, baht(v), note);
+      const over = v > a;
       const diff = over
-        ? `<p class="small warn">${icon('alert', 13)} ${tr('{d} over', 'เกิน {d}', { d: `<span class="num">${baht(v - alloc)}</span>` })}</p>`
-        : `<p class="muted small">${tr('{d} left', 'เหลือ {d}', { d: `<span class="num">${baht(alloc - v)}</span>` })}</p>`;
+        ? `<p class="small warn">${icon('alert', 13)} ${tr('{d} over', 'เกิน {d}', { d: `<span class="num">${baht(v - a)}</span>` })}</p>`
+        : `<p class="muted small">${tr('{d} left', 'เหลือ {d}', { d: `<span class="num">${baht(a - v)}</span>` })}</p>`;
       return `<div class="kpi kpi-alloc"><span>${esc(name)}</span><b class="hero num">${baht(v)}</b>
-        <div class="meter${over ? ' over' : ''}" role="meter" aria-valuemin="0" aria-valuemax="${alloc}" aria-valuenow="${v}" aria-label="${esc(tr('Proposed against allocated budget', 'งบที่เสนอเทียบกรอบงบประมาณ'))}"><i style="width:${Math.min(100, (v / alloc) * 100)}%"></i></div>
-        ${diff}<p class="muted small">${tr('from Allocated {a}', 'จากกรอบงบประมาณ {a}', { a: `<span class="num">${baht(alloc)}</span>` })}</p></div>`;
+        <div class="meter${over ? ' over' : ''}" role="meter" aria-valuemin="0" aria-valuemax="${a}" aria-valuenow="${v}" aria-label="${esc(name)}"><i style="width:${Math.min(100, (v / a) * 100)}%"></i></div>
+        ${diff}<p class="muted small">${tr('from Allocated {a}', 'จากกรอบงบประมาณ {a}', { a: `<span class="num">${baht(a)}</span>` })}</p>${note ? `<p class="muted small">${note}</p>` : ''}</div>`;
     };
-    if (tab === 'pre') return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), bsum((s) => s.proposed))
-      + t(tr('Estimated budget', 'งบประมาณที่คาดว่าจะอนุมัติ'), baht(bsum((s) => s.est)));
-    if (tab === 'pitch') {
+    // v2.25: Lampang's own card while it is left out of the totals: the view's budget, against Lampang's allocation.
+    const lp = list.filter((o) => o.code.startsWith('LP-'));
+    const lpCard = () => (boot.lampang === false && lp.length ? allocCard(`${tr('Lampang', 'ลำปาง')} · ${TYPE_LABEL[TAB_VAL[v] || 'proposed']()}`,
+      lp.reduce((n, o) => n + VAL[TAB_VAL[v] || 'proposed'](stat(o.code)), 0), allocLp, esc(tr('Not included in the totals above', 'ไม่รวมในยอดรวมด้านบน'))) : '');
+    const v = view();
+    if (v === 'pre') return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), bsum((s) => s.proposed))
+      + allocCard(tr('Estimated budget', 'งบประมาณที่คาดว่าจะอนุมัติ'), bsum((s) => s.est)) + lpCard();
+    if (v === 'pitch') {
       const notYet = sum((s, o) => (closedOf(o.code) ? 0 : s.pp));
       const next = list.map((o) => nextSlot(stat(o.code))).filter(Boolean).sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`))[0];
-      return t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(bsum((s) => s.approved)))
+      return allocCard(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), bsum((s) => s.approved))
         + t(tr('Pitched', 'นำเสนอแล้ว'), nProj - notYet, tr('of {n} projects', 'จาก {n} โครงการ', { n: nProj }))
         + t(tr('Not yet pitched', 'ยังไม่ได้นำเสนอ'), notYet)
-        + t(tr('Next pitching', 'นำเสนอครั้งถัดไป'), next ? esc(next.date) : '—', next ? esc(`${next.start}${next.end ? `–${next.end}` : ''} · ${timeLeft(next)}`) : '');
+        + t(tr('Next pitching', 'นำเสนอครั้งถัดไป'), next ? esc(next.date) : '—', next ? esc(`${next.start}${next.end ? `–${next.end}` : ''} · ${timeLeft(next)}`) : '') + lpCard();
     }
-    if (tab === 'resub') {
+    if (v === 'resub') {
       const sent = list.filter((o) => stat(o.code).rs).length;
       const ok = list.filter((o) => approvedNow(stat(o.code))).length;
       return t(tr('Submitted', 'ส่งแล้ว'), sent, tr('{n} not submitted', 'ยังไม่ส่ง {n}', { n: list.length - sent }))
         + t(tr('Approved', 'อนุมัติ'), ok, tr('{n} not approved', 'ยังไม่อนุมัติ {n}', { n: list.length - ok }))
-        + t(tr('Final budget', 'งบประมาณสุดท้าย'), baht(bsum((s) => s.fin)));
+        + allocCard(tr('Final budget', 'งบประมาณสุดท้าย'), bsum((s) => s.fin)) + lpCard();
     }
     return allocCard(tr('Total proposed budget', 'งบประมาณที่เสนอทั้งหมด'), bsum((s) => s.proposed))
-      + t(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), baht(bsum((s) => s.approved)))
+      + allocCard(tr('Total approved budget', 'งบประมาณที่อนุมัติรวม'), bsum((s) => s.approved))
       + t(tr('Organizations', 'องค์กร'), list.length.toLocaleString('en-US'))
-      + t(tr('Projects', 'โครงการ'), nProj.toLocaleString('en-US'));
+      + t(tr('Projects', 'โครงการ'), nProj.toLocaleString('en-US')) + lpCard();
   };
 
   // The range controls follow the open tab: the maximum is the largest budget of the kind the tab uses.
@@ -229,7 +238,7 @@ export async function render(page, ctx) {
     $('#rlo', page).value = lo; $('#rhi', page).value = hi;
     $('#rmin', page).value = F.min ?? ''; $('#rmax', page).value = F.max ?? '';
     $('#ron', page).checked = F.on;
-    $('#rtype', page).hidden = tab !== 'all';
+    $('#rtype', page).hidden = view() !== 'all';
   };
   const budgetOn = () => F.on && (F.min != null || F.max != null);
 
@@ -264,7 +273,7 @@ export async function render(page, ctx) {
     const list = ['cats', 'camps', 'pics', ...(tab === 'resub' ? ['rounds'] : [])].flatMap((k) => F[k].map((v) => chip(`${k}:${v}`, pick[k](v))));
     if (budgetOn()) {
       const range = F.min != null && F.max != null ? `${money(F.min)} – ${money(F.max)}` : F.min != null ? `≥ ${money(F.min)}` : `≤ ${money(F.max)}`;
-      list.push(chip('budget', `${tab === 'all' ? TYPE_LABEL[F.type]() : tr('Budget', 'งบประมาณ')} ${range}`));
+      list.push(chip('budget', `${view() === 'all' ? TYPE_LABEL[F.type]() : tr('Budget', 'งบประมาณ')} ${range}`));
     }
     $('#chips', page).innerHTML = list.length ? `${list.join('')}<button type="button" class="btn plain" data-clear-filters>${tr('Clear filters', 'ล้างตัวกรอง')}</button>` : '';
   };
@@ -297,12 +306,12 @@ export async function render(page, ctx) {
     const hit = (o) => (!F.cats.length || F.cats.includes(o.category)) && (!F.camps.length || F.camps.includes(o.campus)) && inRange(o) && inRounds(o)
       && (!tracked || subKeep[sub](o)) && picHit(o) && (!q || `${o.en} ${o.code} ${stat(o.code).people.map((p) => `${p} ${ctx.nameOf(p)}`).join(' ')}`.toLowerCase().includes(q));
     const shown = rows.filter(hit);
-    const pending = shown.filter((o) => left(o.code) > 0).length;
+    const pending = shown.filter((o) => unfinished(o) > 0).length;
     $('#sum', page).innerHTML = tr('{n} organizations · ', '{n} องค์กร · ', { n: shown.length })
       + (pending ? `<b class="warn">${tr('{n} with unfinished projects', '{n} องค์กรมีโครงการที่ยังไม่ครบ', { n: pending })}</b>` : tr('all projects finished', 'ทุกโครงการครบแล้ว'));
-    $('#mini', page).innerHTML = mini(shown) + (boot.lampang === false ? `<p class="muted small" style="grid-column:1/-1">${tr('Lampang not included (Admin tab)', 'ไม่รวมศูนย์ลำปาง (แท็บผู้ดูแล)')}</p>` : '');
+    $('#mini', page).innerHTML = mini(shown);
     $('#track', page).innerHTML = track(shown);
-    const keys = COLSET[tab];
+    const keys = COLSET[view()];
     // Sort by: the open tab's columns; another tab's column (or an old choice) falls back to RefCode.
     const sk = keys.includes(SORT.k) ? SORT.k : 'ref';
     $('#sortk', page).innerHTML = keys.map((k) => `<option value="${k}" ${k === sk ? 'selected' : ''}>${esc(COL[k].h())}</option>`).join('');
@@ -320,13 +329,14 @@ export async function render(page, ctx) {
     const COLS = `<colgroup>${keys.map((k) => `<col style="width:${(COL[k].w / weight * 100).toFixed(2)}%">`).join('')}</colgroup>`;
     const HEAD = `<tr>${keys.map((k) => `<th${COL[k].r ? ' class="r"' : ''}>${esc(COL[k].h())}</th>`).join('')}</tr>`;
     const card = (top, body) => `<div class="group scroll-x campus-card"><table class="grid-table quotes">${COLS}<thead>${top}${HEAD}</thead><tbody>${body}</tbody></table></div>`;
-    const x = { total: shown.reduce((t, o) => t + valOf(o), 0) };
+    const x = { total: shown.reduce((t, o) => t + (boot.lampang === false && o.code.startsWith('LP-') ? 0 : valOf(o)), 0) }; // v2.25: as the tiles
     const narrowed = q || F.pics.length || F.cats.length || F.camps.length || budgetOn() || (tracked && sub !== 'all') || (tab === 'resub' && F.rounds.length);
     $('#rows', page).innerHTML = CAMPUSES.map((c) => {
       const list = shown.filter((o) => o.campus === c.code).sort(order);
       const pend = list.filter((o) => unfinished(o) > 0).length;
       const head = `<tr class="grp"><th colspan="${keys.length}">${esc(c.en.toUpperCase())}<span class="muted"> · ${esc(c.th)} · ${list.length}</span>
         ${pend ? `<span class="pill orange">${tr('{n} pending', 'รอ {n}', { n: pend })}</span>` : ''}
+        ${c.code === 'LP' && boot.lampang === false ? `<span class="small warn">${icon('alert', 13)} ${tr('This campus is not included in the total budget', 'วิทยาเขตนี้ไม่ถูกนับรวมในงบประมาณรวม')}</span>` : ''}
         ${rows.some((o) => o.campus === c.code && stat(o.code).count) ? `<button class="btn plain campus-print" data-print-campus="${esc(c.code)}">${icon('print', 15)}${tr('Print campus', 'พิมพ์ทั้งวิทยาเขต')}</button>` : ''}</th></tr>`;
       // Searching or filtering: campuses with no match are left out.
       if (!list.length) return narrowed ? '' : card(head, `<tr class="none"><td colspan="${keys.length}" class="muted">${tr('No organizations', 'ไม่มีองค์กร')}</td></tr>`);
@@ -351,7 +361,10 @@ export async function render(page, ctx) {
   };
   // Allocated budget for the proposed card's meter: this device's copy first, then the fresh one (no wait, no error shown).
   alloc = peek('dashboard')?.allocated ?? alloc;
-  cached('dashboard').then((d) => { if (d?.allocated !== alloc) { alloc = d?.allocated ?? null; if (boot) paint(); } }).catch(() => {});
+  allocLp = peek('dashboard')?.allocatedLp ?? allocLp;
+  cached('dashboard').then((d) => {
+    if (d?.allocated !== alloc || d?.allocatedLp !== allocLp) { alloc = d?.allocated ?? null; allocLp = d?.allocatedLp ?? null; if (boot) paint(); }
+  }).catch(() => {});
   if (kept) { boot = ctx.boot = kept; paint(); paintTimeline(); }
   try {
     const fresh = await cached('boot');

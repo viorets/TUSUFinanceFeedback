@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.24';
+const CODE_VERSION = 'v2.25';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -806,7 +806,7 @@ function dashboard_(req, user) {
     tabRows_('Resubmission').forEach(function (r) { if (r['Decision']) decision[r['Project Ref']] = r['Decision']; });
     const or = function (o, k) { return k in o ? o[k] : null; };
     return {
-      allocated: allocated_(), lampang: lampangIn_(),
+      allocated: allocated_(), allocatedLp: allocatedLp_(), lampang: lampangIn_(),
       projects: s.projects.filter(function (p) { return removed.indexOf(p['Org Ref']) < 0; }).map(function (p) {
         const ref = p['Project Ref'];
         return { ref: ref, org: p['Org Ref'], name: p['Project Name'], budget: num_(p['Budget']) || 0,
@@ -816,10 +816,12 @@ function dashboard_(req, user) {
   });
 }
 
-function allocated_() {
-  const r = settings_().filter(function (x) { return x['Key'] === 'Allocated Budget'; })[0];
+function allocated_(key) {
+  const r = settings_().filter(function (x) { return x['Key'] === (key || 'Allocated Budget'); })[0];
   return r ? num_(r['Value']) : null;
 }
+// Lampang's own allocated budget (v2.25): the Organizations list's Lampang card while Lampang is excluded.
+function allocatedLp_() { return allocated_('Allocated Budget Lampang'); }
 
 // PDF editor defaults (v2.13, Settings "Markup Defaults": JSON { size, textColor, shapeColor, font }): new text
 // boxes start at this size, colour and font; new shapes (draw, line, arrow, rectangle) at shapeColor. size falls
@@ -868,8 +870,10 @@ function saveMarkupDefaults_(req, user) {
 function saveAllocated_(req, user) {
   need_(user, 'Chief');
   const v = money_(req.allocated);
+  const lp = req.lampang === undefined ? undefined : money_(req.lampang); // both checked before either is saved
   setSetting_('Allocated Budget', v, user);
-  return { allocated: v === '' ? null : v };
+  if (lp !== undefined) setSetting_('Allocated Budget Lampang', lp, user); // a page before v2.25 sends none
+  return { allocated: v === '' ? null : v, allocatedLp: allocatedLp_() };
 }
 
 // Include Lampang's budget (v2.24, Admin tab; default included). Off: Lampang (LP-) organizations are left out of the
@@ -1231,7 +1235,7 @@ function admin_(req, user) {
   if (user.role === DATA_TEAM) return logs({ logOnly: true });
   need_(user, 'Chief');
   // removed: every organization removed on the pitching site; restored: those put back on our list.
-  const out = cached_('admin', function () { return { removed: removed_(submissionLog_()), restored: restored_(), allocated: allocated_(), phases: phases_(), dates: phaseDates_(), markup: markupDefaults_(), rounds: rounds_() }; });
+  const out = cached_('admin', function () { return { removed: removed_(submissionLog_()), restored: restored_(), allocated: allocated_(), allocatedLp: allocatedLp_(), phases: phases_(), dates: phaseDates_(), markup: markupDefaults_(), rounds: rounds_() }; });
   out.users = users_();
   out.usersVer = usersVer_();
   out.owner = owner_();
