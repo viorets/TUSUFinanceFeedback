@@ -90,7 +90,8 @@ function paintTabs() {
   $('#totals', page).innerHTML = `<div><dt>${tr('Pitch#1 Approved Budget:', 'งบประมาณที่อนุมัติ Pitch#1:')}</dt><dd>${money(COUNCIL[ref] ?? null)}</dd></div>
     <div><dt>${tr('Total proposed project budget', 'งบประมาณโครงการที่เสนอรวม')}</dt><dd>${data.projects.length ? money(data.projects.reduce((t, p) => t + (+p.budget || 0), 0)) : '—'}</dd></div>
     ${state.ctx.boot?.showEst === false ? '' : `<div><dt>${tr('Total Estimated Approved budget', 'งบประมาณที่คาดว่าจะได้รับอนุมัติรวม')}</dt><dd>${money(ests.length ? ests.reduce((t, v) => t + +v, 0) : null)}</dd></div>`}
-    <div><dt>${tr('Total approved budget', 'งบประมาณที่อนุมัติรวม')}</dt><dd>${money(fins.length ? fins.reduce((t, v) => t + +v, 0) : null)}</dd></div>`;
+    <div><dt>${tr('Total approved budget', 'งบประมาณที่อนุมัติรวม')}</dt><dd>${money(fins.length ? fins.reduce((t, v) => t + +v, 0) : null)}</dd></div>
+    ${state.ctx.boot?.lampang === false && ref.startsWith('LP-') ? `<div class="muted small" style="flex-basis:100%">${tr('Lampang is not included in the budget calculations (Dashboard, Organizations totals, exports). Admin tab setting.', 'ศูนย์ลำปางไม่ถูกนับรวมในการคำนวณงบประมาณ (แดชบอร์ด ยอดรวมหน้าองค์กร ไฟล์ส่งออก) ตั้งค่าที่แท็บผู้ดูแล')}</div>` : ''}`;
   // v2.22: only the phases switched on (all three when every one is off, each then showing "Pending Phase").
   const on = Object.keys(TABS).filter((k) => phaseOn(data, k));
   $('#tabs', page).innerHTML = Object.entries(TABS).filter(([k]) => !on.length || on.includes(k)).map(([k, t]) => {
