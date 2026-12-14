@@ -186,7 +186,7 @@ function boot_(req, user) {
     const orgs = {};
     // pending = projects unfinished on Pitching or Re-submission; proposed / approved = budget totals (approved:
     // the Pitching tab's final approved budgets, null while none is set).
-    // v2.10 adds: est = Estimated Approved budget (Pre-pitch approved budget, the proposed budget where empty),
+    // v2.10 adds: est = Estimated Approved budget (the saved Pre-pitch approved budgets; v2.26: none saved counts 0),
     // pp / rp = projects unfinished on Pitching / Re-submission, ok = projects Approved at Re-submission, fin = their
     // pitched budgets (the final budget), ver / vers = submission versions (with their round code),
     // slots = the pitching slots of its projects.
@@ -226,7 +226,7 @@ function boot_(req, user) {
       const prop = num_(p['Budget']) || 0;
       x.proposed += prop;
       const est = pre[ref] ? num_(pre[ref]['Approved Budget']) : null;
-      x.est += est != null ? est : prop;
+      if (est != null) x.est += est; // v2.26: saved estimates only, as the Dashboard and the organization page
       const fin = pitch[ref] ? num_(pitch[ref]['Final Approved Budget']) : null;
       if (fin != null) x.approved = (x.approved || 0) + fin;
       if (resub[ref] && resub[ref]['Decision'] === 'Approved') { x.ok++; if (fin != null) x.fin = (x.fin || 0) + fin; }
