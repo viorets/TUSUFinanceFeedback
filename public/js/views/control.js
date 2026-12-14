@@ -64,6 +64,8 @@ export async function render(page, ctx) {
       <label class="grow">${tr('Tab name', 'ชื่อแท็บ')}<input type="text" id="linkLabel" maxlength="40" placeholder="${esc(tr('Schedule', 'ตารางเวลา'))}"></label>
       <label class="grow2">${tr('Website link', 'ลิงก์เว็บไซต์')}<input type="url" id="linkUrl" maxlength="500" placeholder="https://"></label></div>
       <div class="table-actions"><span class="grow muted small">${tr('Shown in the top bar for everyone; opens in a new browser tab. Leave the link empty to hide the tab.', 'แสดงที่แถบด้านบนสำหรับทุกคน และเปิดในแท็บใหม่ของเบราว์เซอร์ เว้นลิงก์ว่างไว้เพื่อซ่อนแท็บ')}</span><button class="btn primary" id="saveLink">${tr('Save', 'บันทึก')}</button></div></div>
+    <h2 class="section-title">${tr('Organization page', 'หน้าองค์กร')}</h2>
+    <div class="group"><label class="check"><input type="checkbox" id="showEst">${tr('Show the total Estimated Approved budget (saved Pre-pitch budgets)', 'แสดงงบประมาณที่คาดว่าจะได้รับอนุมัติรวม (จากงบที่บันทึกในขั้นก่อนการนำเสนอ)')}</label></div>
     <h2 class="section-title">${tr('Required questions', 'คำถามที่จำเป็น')}</h2>
     <div class="group scroll-x"><table class="grid-table static"><thead><tr><th>${tr('Tab', 'แท็บ')}</th><th>${tr('Question', 'คำถาม')}</th><th>${tr('Required', 'จำเป็น')}</th></tr></thead>
       <tbody id="req"></tbody></table>
@@ -104,6 +106,21 @@ export async function render(page, ctx) {
       toast(tr('Extra tab saved — it shows on the next page load', 'บันทึกแท็บเพิ่มเติมแล้ว — จะแสดงเมื่อโหลดหน้าใหม่'));
     } catch (err) {
       await errorBox(err.message);
+    }
+    e.target.disabled = false;
+  };
+
+  // Organization page: saved as soon as it is switched.
+  $('#showEst', page).checked = ctx.boot?.showEst !== false;
+  $('#showEst', page).onchange = async (e) => {
+    const on = e.target.checked; e.target.disabled = true;
+    try {
+      const out = await saving(() => call('saveShowEst', { on }));
+      if (ctx.boot) { ctx.boot.showEst = out.showEst; remember('boot', {}, ctx.boot); }
+      forget('boot');
+      toast(tr('Organization page setting saved', 'บันทึกการตั้งค่าหน้าองค์กรแล้ว'));
+    } catch (err) {
+      e.target.checked = !on; toast(err.message, 'bad');
     }
     e.target.disabled = false;
   };

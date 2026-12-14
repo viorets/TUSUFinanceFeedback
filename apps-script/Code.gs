@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.22';
+const CODE_VERSION = 'v2.23';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -142,7 +142,7 @@ const ACTIONS = {
   admin: admin_, saveUsers: saveUsers_, setInCharge: setInCharge_, saveResubmit: saveResubmit_,
   dashboard: dashboard_, saveAllocated: saveAllocated_,
   setOrgStatus: setOrgStatus_, saveTexts: saveTexts_, saveRequired: saveRequired_, savePhases: savePhases_,
-  exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_,
+  exportData: exportData_, printData: printData_, saveExternalLink: saveExternalLink_, saveShowEst: saveShowEst_,
   saveOrgPrePitch: saveOrgPrePitch_, myProjects: myProjects_, setRestored: setRestored_,
   saveOrgPitching: saveOrgPitching_, setOrgFinished: setOrgFinished_, renameFile: renameFile_, uploadStart: uploadStart_, uploadDone: uploadDone_, mailData: mailData_,
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
@@ -236,14 +236,14 @@ function boot_(req, user) {
       if (orgs[ref] && r.date) orgs[ref].slots.push([r.date, r.start, r.end]);
     });
     users_().forEach(function (u) { u.orgs.forEach(function (ref) { org(ref).people.push(u.email); }); });
-    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_() };
+    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_() };
   });
   // names: display name per email (set in the admin console); the site shows the email where none is set.
   const names = {};
   users_().forEach(function (u) { if (u.name) names[u.email] = u.name; });
   const out = { me: { email: user.email, role: user.role, owner: user.email === owner_(), control: canControl_(user), log: canLog_(user), case: canCase_(user) },
     orgs: core.orgs, removed: core.removed, closed: core.closed, texts: core.texts, required: core.required, phases: core.phases,
-    dates: core.dates, link: core.link, rounds: core.rounds, master: core.master, names: names };
+    dates: core.dates, link: core.link, showEst: core.showEst, rounds: core.rounds, master: core.master, names: names };
   // The person-in-charge picker (v2.10: Staff too).
   out.users = users_().filter(function (u) { return u.role; }).map(function (u) { return u.email; });
   return out;
@@ -1248,6 +1248,17 @@ function saveExternalLink_(req, user) {
   if (/[<>]/.test(label)) throw new Error('The label cannot contain < or >');
   setSetting_('External Link', url ? JSON.stringify({ label: label, url: url }) : '', user);
   return { link: externalLink_() };
+}
+
+// Organization page: show the total Estimated Approved budget (Control switch; default shown).
+function showEst_() {
+  const r = settings_().filter(function (x) { return x['Key'] === 'Show Estimated Total'; })[0];
+  return !r || String(r['Value']) !== 'false';
+}
+function saveShowEst_(req, user) {
+  needControl_(user);
+  setSetting_('Show Estimated Total', req.on === false ? 'false' : 'true', user);
+  return { showEst: showEst_() };
 }
 
 // v2.22 export options: merge = false (sections 1 / 2 in two columns) or the blank lines between them in one cell (a
