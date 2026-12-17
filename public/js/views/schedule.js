@@ -164,6 +164,8 @@ export function linkOpen(b, now, first) {
 const opensAt = (b) => { const m = (Number(b.start.slice(0, 2)) * 60 + Number(b.start.slice(3, 5)) - 15 + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const joinLink = (b, now, first, button) => (linkOpen(b, now, first)
   ? `<a class="${button ? 'btn primary sch-join' : 'sch-joinlink'}" href="${esc(b.link)}" target="_blank" rel="noopener" title="${esc(tr('Join meeting', 'เข้าร่วมประชุม'))}">${icon('ext', 15)}${esc(roomOf(b) || tr('Join meeting', 'เข้าร่วมประชุม'))}</a>` : '');
+// The meeting-link cell (also My projects): the link while it is open, else when it opens.
+export const linkCell = (b, now, first) => joinLink(b, now, first) || closed(b, now);
 // Instead of a link: when it opens, or why there is none.
 const closed = (b, now) => `<span class="muted small sch-closed">${icon('clock', 14)}${!b.link ? tr('No meeting link', 'ไม่มีลิงก์ประชุม')
   : now >= endOf(b) ? tr('Pitch ended', 'นำเสนอจบแล้ว') : tr('Link opens at {t}', 'ลิงก์เปิดเวลา {t}', { t: opensAt(b) })}</span>`;

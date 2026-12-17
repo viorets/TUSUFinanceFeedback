@@ -5,7 +5,7 @@
 // required question unanswered (project.js). Every save and upload runs in a progress window (busy); a save that
 // can't reach the server is kept on this device and shows "Pending" until it is sent (api.save).
 import { tr } from '../i18n.js';
-import { $, esc, icon, toast, moneyBox, parseMoney, liveMoney, dateTimeFmt, busy, errorBox } from '../ui.js';
+import { $, esc, icon, toast, moneyBox, num2, parseMoney, liveMoney, dateTimeFmt, busy, errorBox } from '../ui.js';
 import { save as send, upload, forget, call } from '../api.js';
 import { renameHook } from '../rename.js';
 import { carry, carryBtns } from '../carry.js';
@@ -220,11 +220,17 @@ function card(p) {
     <div data-pre>${prePeek(p.ref)}</div>
     <div class="fb">
       <div class="field"><label>${tr('Summary', 'สรุป')}${star(st.d, 'pitch.summary')}</label><div>${noteSections(['summary', 'disc'], [f.summary, f.disc], 20000, dis)}</div></div>
-      <div class="field"><label>${tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย')}${star(st.d, 'pitch.finalBudget')}</label><input type="text" inputmode="decimal" data-k="finalBudget" value="${esc(moneyBox(f.finalBudget))}" placeholder="0.00" ${dis}></div>
+      <div class="field"><label>${tr('Final approved budget', 'งบประมาณอนุมัติขั้นสุดท้าย')}${star(st.d, 'pitch.finalBudget')}</label><div class="money-apply"><input type="text" inputmode="decimal" data-k="finalBudget" value="${esc(moneyBox(f.finalBudget))}" placeholder="0.00" ${dis}>${applyPre(p.ref)}</div></div>
       <div class="field"><label>${tr('Noted documents', 'เอกสารบันทึก')}${star(st.d, 'pitch.noted')}</label><div data-noted>${noted(p.ref)}</div></div>
       <div class="actions"><span class="muted small" data-saved>${savedLine(st.d.pitch[p.ref])}</span>${st.can ? `<button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button>` : ''}</div>
       <div class="actions finish-row" data-finish>${finishRow(p.ref)}</div>
     </div></section>`;
+}
+
+// v2.27: "Apply from Pre-pitch" copies the Pre-pitch Estimated Approved budget into Final approved budget (Save keeps it).
+function applyPre(ref) {
+  const v = st.d.pre?.[ref]?.approvedBudget;
+  return st.can && v != null ? `<button type="button" class="btn carry" data-apply-pre title="${esc(tr('Estimated Approved budget in Pre-pitch: ฿{v}', 'งบประมาณที่คาดว่าจะได้รับอนุมัติในขั้นก่อนการนำเสนอ: ฿{v}', { v: num2(v) }))}">${tr('Apply from Pre-pitch', 'ใช้ค่าจากขั้นก่อนการนำเสนอ')}</button>` : '';
 }
 
 // "Mark as finished" (v2.16): the staff confirm the project is finished (after its required answers are saved).
@@ -325,6 +331,14 @@ async function onChange(e) {
 }
 
 async function onClick(e) {
+  const ap = e.target.closest('[data-apply-pre]');
+  if (ap) {
+    const box = ap.parentElement.querySelector('[data-k="finalBudget"]');
+    box.value = moneyBox(st.d.pre?.[refOf(e)]?.approvedBudget);
+    box.dispatchEvent(new Event('input', { bubbles: true })); // the same path as typing: the form turns unsaved
+    box.focus();
+    return;
+  }
   const pt = e.target.closest('[data-pre-toggle]');
   if (pt) {
     const key = pt.dataset.preToggle;

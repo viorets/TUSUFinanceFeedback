@@ -855,3 +855,7 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .ov-block.live { background: linear-gradient(100deg, #157a43, #1f9d55); box-shadow: 0 0 0 2px rgba(31, 157, 85, .35), 0 4px 12px rgba(31, 157, 85, .3); }
 .ov-now { position: absolute; left: 0; right: 0; z-index: 2; border-top: 2px solid var(--red, #d70015); pointer-events: none; }
 .ov-days span { padding: 5px 14px; font-size: 14px; }
+/* v2.27: Final approved budget with its "Apply from Pre-pitch" button */
+.money-apply { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.money-apply input { flex: 1 1 160px; min-width: 0; }
+.money-apply .btn { flex: none; }
