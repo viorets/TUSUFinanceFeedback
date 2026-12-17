@@ -212,9 +212,9 @@ export function cardTop(p, budgets, extra = '', lead = '') {
 const TEAMS = 'Microsoft Teams';
 const teamsUrl = (s) => s?.link || (/^https:\/\/\S+$/.test(s?.room || '') ? s.room : '');
 const dayOf = (s) => { const d = new Date(`${s.date}T00:00`); return Number.isNaN(+d) ? s.date : d.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); };
-export function slotLine(s) {
+export function slotLine(s, link) { // link: the meeting-link html to show instead of meetLink(s) (v2.27: the 15-minute rule)
   if (!s?.date) return `<p class="slot none">${icon('clock', 18)}${tr('Pitching time not scheduled yet', 'ยังไม่มีกำหนดเวลานำเสนอ')}</p>`;
-  return `<p class="slot">${icon('clock', 18)}<span class="muted">${tr('Pitching', 'นำเสนอ')}</span><b>${esc(dayOf(s))}</b><b class="num">${esc(s.start)}${s.end ? `–${esc(s.end)}` : ''}</b><span>${TEAMS}</span>${meetLink(s)}</p>`;
+  return `<p class="slot">${icon('clock', 18)}<span class="muted">${tr('Pitching', 'นำเสนอ')}</span><b>${esc(dayOf(s))}</b><b class="num">${esc(s.start)}${s.end ? `–${esc(s.end)}` : ''}</b><span>${TEAMS}</span>${link ?? meetLink(s)}</p>`;
 }
 
 // The slot's meeting link ("Join on Teams", new tab), or `empty` when there is none.

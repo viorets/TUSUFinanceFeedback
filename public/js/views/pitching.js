@@ -9,6 +9,7 @@ import { $, esc, icon, toast, moneyBox, num2, parseMoney, liveMoney, dateTimeFmt
 import { save as send, upload, forget, call } from '../api.js';
 import { renameHook } from '../rename.js';
 import { carry, carryBtns } from '../carry.js';
+import { linkCell, firstStart } from './schedule.js';
 import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, MISSING, XL_MISSING, preRows, orgPreRows, noteSections, caution } from '../project.js';
 
 // "Show Pre-pitch data" (v2.12): each card also shows its Pre-pitch notes, read only. Kept on this device.
@@ -41,6 +42,7 @@ export async function saveAll() { for (const p of unsaved()) await (p.ref === 'e
 
 // restored: unsaved work kept on this device and put back ({ parts: { ref: working copy }, xl? }).
 export function render(el, d, ctx, restored = null) {
+  slotTimer();
   st = { el, d, ctx, can: ctx.canEdit, form: Object.fromEntries(d.projects.map((p) => [p.ref, restored?.parts?.[p.ref] ? { disc: d.pitch[p.ref]?.disc || '', ...restored.parts[p.ref], noted: pair(restored.parts[p.ref].noted) } : pick(d.pitch[p.ref])])),
     xl: restored && 'xl' in restored ? restored.xl : d.orgPitch?.file || null,
     xlNote: restored && 'xlNote' in restored ? restored.xlNote : d.orgPitch?.note || '' }; // v2.22: the box's note
@@ -216,7 +218,7 @@ function card(p) {
   const dis = st.can ? '' : 'disabled';
   const files = `${dlBtn(p.pdf, tr('Project PDF', 'โครงการ PDF'))}${st.can ? editBtn(p.pdf, { org: orgRef(), slot: `noted:${p.ref}:pdf`, kind: 'pdf', master: p.pdf }) : ''}${dlBtn(p.docx, tr('Project .docx', 'โครงการ .docx'))}${st.can ? editBtn(p.docx, { org: orgRef(), slot: `noted:${p.ref}:docx`, kind: 'docx', master: p.docx }) : ''}<span class="carry-row" data-carry>${carryBtns(st.d, p.ref, { can: st.can, on: true, here: 'pitching' })}</span>`;
   return `<section class="group pcard" data-ref="${esc(p.ref)}">
-    ${cardTop(p, [[tr('Total project budget', 'งบประมาณโครงการ'), p.budget]], files, slotLine(st.d.slots?.[p.ref]))}
+    ${cardTop(p, [[tr('Total project budget', 'งบประมาณโครงการ'), p.budget]], files, slotLine(st.d.slots?.[p.ref], slotLink(st.d.slots?.[p.ref])))}
     <div data-pre>${prePeek(p.ref)}</div>
     <div class="fb">
       <div class="field"><label>${tr('Summary', 'สรุป')}${star(st.d, 'pitch.summary')}</label><div>${noteSections(['summary', 'disc'], [f.summary, f.disc], 20000, dis)}</div></div>
@@ -225,6 +227,20 @@ function card(p) {
       <div class="actions"><span class="muted small" data-saved>${savedLine(st.d.pitch[p.ref])}</span>${st.can ? `<button class="btn primary" data-save>${tr('Save', 'บันทึก')}</button>` : ''}</div>
       <div class="actions finish-row" data-finish>${finishRow(p.ref)}</div>
     </div></section>`;
+}
+
+// v2.27: the meeting link follows the Pitch schedule rule (from 15 minutes before the start; always for this organization's
+// next pitch). The spans are refreshed every minute without redrawing the form.
+const slotFirst = () => firstStart(Object.values(st.d.slots || {}).filter((x) => x?.date), Date.now());
+const slotLink = (slot) => (slot?.date ? `<span data-slot-link="${esc(JSON.stringify(slot))}">${linkCell(slot, Date.now(), slotFirst())}</span>` : '');
+let slotTick = 0;
+function slotTimer() {
+  clearInterval(slotTick);
+  slotTick = setInterval(() => {
+    if (!st?.el?.isConnected) { clearInterval(slotTick); return; }
+    const f = slotFirst();
+    st.el.querySelectorAll('[data-slot-link]').forEach((x) => { x.innerHTML = linkCell(JSON.parse(x.dataset.slotLink), Date.now(), f); });
+  }, 60e3);
 }
 
 // v2.27: "Apply from Pre-pitch" copies the Pre-pitch Estimated Approved budget into Final approved budget (Save keeps it).
