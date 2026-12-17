@@ -21,4 +21,7 @@ const testUrl = () => {
     return u && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u) ? u : null;
   } catch { return null; }
 };
-export const SCRIPT_URL = testUrl() || LIVE_SCRIPT_URL;
+// The current release's test deployment (v2.27): what a test site uses when this browser has no 'scriptUrl'. Update it
+// with each new test deployment; the live site never reads it.
+const TEST_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbySsiG9lVWReNVcPn5sMJq3PlesnmiBgVjNxsfGE8OYiz3M3w0Mih-gzeuFpUSjTQmo/exec';
+export const SCRIPT_URL = testUrl() || (testHost() ? TEST_SCRIPT_URL : LIVE_SCRIPT_URL);

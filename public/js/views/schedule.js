@@ -143,7 +143,7 @@ function overview(list, days, now) {
         return `<div class="ov-room"><b title="${esc(r)}">${esc(r)}</b><small class="muted">${tr('{n} booked', 'จอง {n}', { n })}</small></div>`; }).join('')}
       <div class="ov-axis" style="height:${y(hi)}px">${ticks.map((m) => `<span style="top:${y(m)}px">${hhmm(m)}</span>`).join('')}</div>
       ${rooms.map((r) => `<div class="ov-col" style="height:${y(hi)}px">${ticks.map((m) => `<i style="top:${y(m)}px"></i>`).join('')}${line}
-        ${items.filter((b) => (roomOf(b) || '—') === r).map((b) => `<a class="ov-block${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/org/${encodeURIComponent(b.ref)}/pitching"
+        ${items.filter((b) => (roomOf(b) || '—') === r).map((b) => `<a class="ov-block${mins(b.end) - mins(b.start) < 30 ? ' short' : ''}${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/org/${encodeURIComponent(b.ref)}/pitching"
           style="top:${y(mins(b.start))}px;height:${Math.max(y(mins(b.end)) - y(mins(b.start)) - 2, 18)}px" title="${esc(`${b.start}–${b.end} · ${b.org.en || b.ref} · ${b.ref}`)}">
           <b>${esc(b.org.en || b.ref)}</b><small>${esc(b.start)}–${esc(b.end)} · ${nProjects(b.n)}</small></a>`).join('')}</div>`).join('')}
     </div></div></section>`;
