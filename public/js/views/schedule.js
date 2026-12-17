@@ -1,5 +1,5 @@
 // Pitch schedule (v2.27): every booked pitching time, one section per day, as cards or as a list (the choice is kept on
-// this device). Search and Day / Room / Campus / Category filters. Built from boot (orgs[ref].slots = one [date, start, end, room,
+// this device). Search and Day / Campus / Category filters (the room, = the committee, follows from campus + category and is the meeting link's text). Built from boot (orgs[ref].slots = one [date, start, end, room,
 // link] per project, from the pitching site's bookings), so one organization's block shows once.
 import { tr, locale } from '../i18n.js';
 import { $, esc, icon, toast } from '../ui.js';
@@ -7,14 +7,14 @@ import { cached, peek } from '../api.js';
 import { ORGS, CAMPUSES, CATEGORIES } from '../masterdata.js';
 import { timeLeft } from '../project.js';
 
-const F = { q: '', day: '', room: '', campus: '', cat: '' }; // kept while the site is open
+const F = { q: '', day: '', campus: '', cat: '' }; // kept while the site is open
 const viewOf = () => (localStorage.getItem('schedView') === 'list' ? 'list' : 'cards');
 
 export async function render(page, ctx) {
   page.innerHTML = `<h1 class="grad">${tr('Pitch schedule', 'ตารางนำเสนอ')}</h1><p class="muted" id="sum">&nbsp;</p>
     <div class="toolbar search-bar"><input type="search" id="q" placeholder="${esc(tr('Search organization name or RefCode', 'ค้นหาชื่อองค์กรหรือรหัส'))}" value="${esc(F.q)}"></div>
     <div class="toolbar fbar sch-bar" role="group" aria-label="${esc(tr('Filters', 'ตัวกรอง'))}"><span class="muted small fbar-k">${icon('sliders', 16)}${tr('Filter', 'กรอง')}</span>
-      <select id="fday" aria-label="${esc(tr('Day', 'วัน'))}"></select><select id="froom" aria-label="${esc(tr('Room', 'ห้อง'))}"></select><select id="fcampus" aria-label="${esc(tr('Campus', 'ศูนย์'))}"></select><select id="fcat" aria-label="${esc(tr('Category', 'หมวด'))}"></select>
+      <select id="fday" aria-label="${esc(tr('Day', 'วัน'))}"></select><select id="fcampus" aria-label="${esc(tr('Campus', 'ศูนย์'))}"></select><select id="fcat" aria-label="${esc(tr('Category', 'หมวด'))}"></select>
       <div class="seg sch-view" role="radiogroup" aria-label="${esc(tr('Show as', 'แสดงแบบ'))}">${[['cards', tr('Cards', 'การ์ด')], ['list', tr('List', 'รายการ')]].map(([k, l]) => `<label><input type="radio" name="schv" value="${k}" ${viewOf() === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
     </div><div id="days"></div>`;
   let boot = peek('boot');
@@ -24,7 +24,6 @@ export async function render(page, ctx) {
     const t = e.target;
     if (t.name === 'schv') localStorage.setItem('schedView', t.value);
     else if (t.id === 'fday') F.day = t.value;
-    else if (t.id === 'froom') F.room = t.value;
     else if (t.id === 'fcampus') F.campus = t.value;
     else if (t.id === 'fcat') F.cat = t.value;
     else return;
@@ -61,22 +60,20 @@ function paint(page, boot) {
   // Filter choices come from the bookings themselves; a choice that no longer exists is dropped.
   const uniq = (f) => [...new Map(all.map((b) => [f(b)[0], f(b)])).values()].filter(([v]) => v);
   const days = uniq((b) => [b.date, b.date]);
-  const rooms = uniq((b) => [roomOf(b), roomOf(b)]).sort((a, b) => a[1].localeCompare(b[1]));
   const camps = uniq((b) => [b.org.campus, CAMPUSES.find((c) => c.code === b.org.campus)?.[locale() === 'th-TH' ? 'th' : 'en'] || b.org.campus]);
   const lang = locale() === 'th-TH' ? 'th' : 'en';
   const cats = uniq((b) => [b.org.category, CATEGORIES.find((c) => c.code === b.org.category)?.[lang] || b.org.category]).sort((a, b) => a[1].localeCompare(b[1]));
   const campName = new Map(camps); const catName = new Map(cats);
   const tags = (b) => [campName.get(b.org.campus), catName.get(b.org.category)];
-  [['day', days], ['room', rooms], ['campus', camps], ['cat', cats]].forEach(([k, l]) => { if (!l.some(([v]) => v === F[k])) F[k] = ''; });
+  [['day', days], ['campus', camps], ['cat', cats]].forEach(([k, l]) => { if (!l.some(([v]) => v === F[k])) F[k] = ''; });
   $('#fday', page).innerHTML = options(tr('All days', 'ทุกวัน'), days, (d) => dayName(d, false));
-  $('#froom', page).innerHTML = options(tr('All rooms', 'ทุกห้อง'), rooms);
   $('#fcampus', page).innerHTML = options(tr('All campuses', 'ทุกศูนย์'), camps);
   $('#fcat', page).innerHTML = options(tr('All categories', 'ทุกหมวด'), cats);
   $('#fcat', page).value = F.cat;
-  $('#fday', page).value = F.day; $('#froom', page).value = F.room; $('#fcampus', page).value = F.campus;
+  $('#fday', page).value = F.day; $('#fcampus', page).value = F.campus;
 
   const q = F.q.trim().toLowerCase();
-  const list = all.filter((b) => (!F.day || b.date === F.day) && (!F.room || roomOf(b) === F.room) && (!F.campus || b.org.campus === F.campus) && (!F.cat || b.org.category === F.cat)
+  const list = all.filter((b) => (!F.day || b.date === F.day) && (!F.campus || b.org.campus === F.campus) && (!F.cat || b.org.category === F.cat)
     && (!q || `${b.ref} ${b.org.en || ''} ${b.org.th || ''}`.toLowerCase().includes(q)));
   const shown = [...new Set(list.map((b) => b.date))];
   $('#sum', page).textContent = all.length
@@ -96,10 +93,10 @@ function paint(page, boot) {
       const head = `<h2>${esc(dayName(d))} <span class="muted">· ${tr('{n} bookings', '{n} การจอง', { n: items.length })}</span></h2>`;
       if (asList) {
         return `<section class="sch-day">${head}<div class="sch-glass scroll-x"><table class="grid-table sch-table"><thead><tr><th>${tr('Time', 'เวลา')}</th><th>${tr('Organization', 'องค์กร')}</th>
-          <th>${tr('Campus · Category', 'ศูนย์ · หมวด')}</th><th class="r">${tr('Projects', 'โครงการ')}</th><th>${tr('Room', 'ห้อง')}</th><th>${tr('Starts in', 'เริ่มในอีก')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
+          <th>${tr('Campus · Category', 'ศูนย์ · หมวด')}</th><th class="r">${tr('Projects', 'โครงการ')}</th><th>${tr('Starts in', 'เริ่มในอีก')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
           <tr><td class="num"><b>${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b></td>
           <td class="sch-orgcell"><span class="mono muted">${esc(b.ref)}</span> <a href="#/org/${encodeURIComponent(b.ref)}/pitching" title="${esc(b.org.en || b.ref)}">${esc(b.org.en || b.ref)}</a></td>
-          <td class="small">${esc(tags(b).filter(Boolean).join(' · ')) || '<span class="muted">—</span>'}</td><td class="r num">${b.n}</td><td>${esc(roomOf(b)) || '<span class="muted">—</span>'}</td>
+          <td class="small">${esc(tags(b).filter(Boolean).join(' · ')) || '<span class="muted">—</span>'}</td><td class="r num">${b.n}</td>
           <td>${status(b, now)}</td><td>${joinLink(b, now, first) || closed(b, now)}</td></tr>`).join('')}</tbody></table></div></section>`;
       }
       return `<section class="sch-day">${head}<div class="sch-grid">${items.map((b) => `
@@ -108,7 +105,6 @@ function paint(page, boot) {
           <a class="sch-org" href="#/org/${encodeURIComponent(b.ref)}/pitching">${esc(b.org.en || b.ref)}</a>
           <div class="sch-meta"><span class="mono">${esc(b.ref)}</span><span>${nProjects(b.n)}</span></div>
           <div class="sch-tags">${tags(b).filter(Boolean).map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>
-          ${roomOf(b) ? `<div class="sch-room">${icon('user', 14)}${esc(roomOf(b))}</div>` : ''}
           <div class="sch-foot">${joinLink(b, now, first, true) || closed(b, now)}</div>
         </article>`).join('')}</div></section>`;
     }).join('');
@@ -132,7 +128,7 @@ export function linkOpen(b, now, first) {
 }
 const opensAt = (b) => { const m = (Number(b.start.slice(0, 2)) * 60 + Number(b.start.slice(3, 5)) - 15 + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const joinLink = (b, now, first, button) => (linkOpen(b, now, first)
-  ? `<a class="${button ? 'btn primary sch-join' : 'sch-joinlink'}" href="${esc(b.link)}" target="_blank" rel="noopener">${icon('ext', 15)}${tr('Join meeting', 'เข้าร่วมประชุม')}</a>` : '');
+  ? `<a class="${button ? 'btn primary sch-join' : 'sch-joinlink'}" href="${esc(b.link)}" target="_blank" rel="noopener" title="${esc(tr('Join meeting', 'เข้าร่วมประชุม'))}">${icon('ext', 15)}${esc(roomOf(b) || tr('Join meeting', 'เข้าร่วมประชุม'))}</a>` : '');
 // Instead of a link: when it opens, or why there is none.
 const closed = (b, now) => `<span class="muted small sch-closed">${icon('clock', 14)}${!b.link ? tr('No meeting link', 'ไม่มีลิงก์ประชุม')
   : now >= endOf(b) ? tr('Pitch ended', 'นำเสนอจบแล้ว') : tr('Link opens at {t}', 'ลิงก์เปิดเวลา {t}', { t: opensAt(b) })}</span>`;

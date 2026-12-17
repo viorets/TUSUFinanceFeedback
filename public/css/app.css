@@ -813,7 +813,6 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .sch-org { font-weight: 600; color: inherit; line-height: 1.35; }
 .sch-org:hover { color: var(--accent); }
 .sch-meta { display: flex; gap: 6px 12px; flex-wrap: wrap; font-size: 13px; color: var(--text2); }
-.sch-room { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); }
 .sch-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(0, 99, 113, .1); }
 .sch-closed { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .sch-tags { display: flex; gap: 6px; flex-wrap: wrap; }
