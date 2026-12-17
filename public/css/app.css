@@ -798,3 +798,4 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .sch-card:hover, .sch-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sch-time { font-size: 18px; color: var(--accent); }
 .sch-org { font-weight: 600; }
+.sch-room { display: inline-flex; align-items: center; gap: 5px; }

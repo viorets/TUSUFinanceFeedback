@@ -48,8 +48,8 @@ function paint(page, boot) {
         return `<a class="sch-card" href="#/org/${encodeURIComponent(b.ref)}/pitching">
           <b class="num sch-time">${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b>
           <span class="sch-org">${esc(o?.en || b.ref)}</span>
-          <small class="muted mono">${esc(b.ref)} · ${tr('{n} projects', '{n} โครงการ', { n: b.n })}</small>
-          ${b.room && !/^https:/.test(b.room) ? `<small>${icon('user', 14)} ${esc(b.room)}</small>` : ''}
+          <small class="muted mono">${esc(b.ref)} · ${(b.n === 1 ? tr('1 project', '1 โครงการ') : tr('{n} projects', '{n} โครงการ', { n: b.n }))}</small>
+          ${b.room && !/^https:/.test(b.room) ? `<small class="sch-room">${icon('user', 14)}${esc(b.room)}</small>` : ''}
           ${left ? `<span class="pill blue">${esc(left)}</span>` : ''}
         </a>`;
       }).join('')}</div></section>`;
