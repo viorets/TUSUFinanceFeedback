@@ -859,3 +859,4 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .money-apply { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .money-apply input { flex: 1 1 160px; min-width: 0; }
 .money-apply .btn { flex: none; }
+.org-list :is(.sch-closed, .sch-joinlink) { white-space: normal; } /* My projects: a narrow column */
