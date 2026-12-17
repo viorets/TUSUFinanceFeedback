@@ -9,7 +9,7 @@ import { $, esc, icon, toast, moneyBox, num2, parseMoney, liveMoney, dateTimeFmt
 import { save as send, upload, forget, call } from '../api.js';
 import { renameHook } from '../rename.js';
 import { carry, carryBtns } from '../carry.js';
-import { linkCell, firstStart } from './schedule.js';
+import { linkCell, nextStart } from './schedule.js';
 import { cardTop, dlBtn, fileChip, progress, slotLine, star, capNote, editBtn, onMarked, newFiles, markCard, kept, earlierNotice, MISSING, XL_MISSING, preRows, orgPreRows, noteSections, caution } from '../project.js';
 
 // "Show Pre-pitch data" (v2.12): each card also shows its Pre-pitch notes, read only. Kept on this device.
@@ -229,9 +229,9 @@ function card(p) {
     </div></section>`;
 }
 
-// v2.27: the meeting link follows the Pitch schedule rule (from 15 minutes before the start; always for this organization's
-// next pitch). The spans are refreshed every minute without redrawing the form.
-const slotFirst = () => firstStart(Object.values(st.d.slots || {}).filter((x) => x?.date), Date.now());
+// v2.27: the meeting link follows the Pitch schedule rule (from 15 minutes before the start; always for the next pitch
+// of all organizations). The spans are refreshed every minute without redrawing the form.
+const slotFirst = () => nextStart(); // the next pitch of all organizations, as on Pitch schedule
 const slotLink = (slot) => (slot?.date ? `<span data-slot-link="${esc(JSON.stringify(slot))}">${linkCell(slot, Date.now(), slotFirst())}</span>` : '');
 let slotTick = 0;
 function slotTimer() {

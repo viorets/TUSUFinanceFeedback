@@ -7,7 +7,7 @@ import { $, esc, icon, num2, toast } from '../ui.js';
 import { cached, forget, peek } from '../api.js';
 import { ORGS } from '../masterdata.js';
 import { projNo, slotText, timeLeft, UNFINISHED, phaseOn, PENDING } from '../project.js';
-import { linkCell, firstStart } from './schedule.js';
+import { linkCell, nextStart } from './schedule.js';
 import { statusPill } from './org.js';
 
 export async function render(page, ctx) {
@@ -40,7 +40,7 @@ let tick = 0; // the Time left column refreshes every minute while the page is o
 const left = (slot) => timeLeft(slot) || '<span class="muted">—</span>';
 // v2.27: the Pitch schedule rule: the link from 15 minutes before the start, and always for my next pitch.
 const link = (slot, first) => (slot?.date ? linkCell(slot, Date.now(), first) : '<span class="muted">—</span>');
-const firstOf = (orgs) => firstStart(orgs.flatMap(({ data: d }) => Object.values(d.slots || {})).filter((x) => x?.date), Date.now());
+const firstOf = () => nextStart(); // the next pitch of all organizations, as on Pitch schedule
 
 function paint(page, ctx, out) {
   const orgs = out.orgs || [];
