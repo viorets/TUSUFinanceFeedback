@@ -96,10 +96,10 @@ function paint(page, boot) {
       const head = `<h2>${esc(dayName(d))} <span class="muted">· ${tr('{n} bookings', '{n} การจอง', { n: items.length })}</span></h2>`;
       if (asList) {
         return `<section class="sch-day">${head}<div class="sch-glass scroll-x"><table class="grid-table sch-table"><thead><tr><th>${tr('Time', 'เวลา')}</th><th>${tr('Organization', 'องค์กร')}</th>
-          <th>${tr('Campus', 'ศูนย์')}</th><th>${tr('Category', 'หมวด')}</th><th class="r">${tr('Projects', 'โครงการ')}</th><th>${tr('Room', 'ห้อง')}</th><th>${tr('Starts in', 'เริ่มในอีก')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
+          <th>${tr('Campus · Category', 'ศูนย์ · หมวด')}</th><th class="r">${tr('Projects', 'โครงการ')}</th><th>${tr('Room', 'ห้อง')}</th><th>${tr('Starts in', 'เริ่มในอีก')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
           <tr><td class="num"><b>${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b></td>
           <td class="sch-orgcell"><span class="mono muted">${esc(b.ref)}</span> <a href="#/org/${encodeURIComponent(b.ref)}/pitching" title="${esc(b.org.en || b.ref)}">${esc(b.org.en || b.ref)}</a></td>
-          ${tags(b).map((t) => `<td>${esc(t || '') || '<span class="muted">—</span>'}</td>`).join('')}<td class="r num">${b.n}</td><td>${esc(roomOf(b)) || '<span class="muted">—</span>'}</td>
+          <td class="small">${esc(tags(b).filter(Boolean).join(' · ')) || '<span class="muted">—</span>'}</td><td class="r num">${b.n}</td><td>${esc(roomOf(b)) || '<span class="muted">—</span>'}</td>
           <td>${status(b, now)}</td><td>${joinLink(b, now, first) || closed(b, now)}</td></tr>`).join('')}</tbody></table></div></section>`;
       }
       return `<section class="sch-day">${head}<div class="sch-grid">${items.map((b) => `
