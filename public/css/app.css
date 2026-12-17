@@ -821,5 +821,5 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .sch-glass { overflow-x: auto; }
 .sch-table { background: transparent; }
 .sch-table td, .sch-table th { white-space: nowrap; vertical-align: middle; }
-.sch-orgcell { max-width: 460px; overflow: hidden; text-overflow: ellipsis; }
+.sch-orgcell { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .sch-card { transition: none; } .sch-card:hover { transform: none; } }
