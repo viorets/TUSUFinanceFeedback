@@ -860,3 +860,19 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .money-apply input { flex: 1 1 160px; min-width: 0; }
 .money-apply .btn { flex: none; }
 .org-list :is(.sch-closed, .sch-joinlink) { white-space: normal; } /* My projects: a narrow column */
+/* v2.27: overview blocks alternate two teals so neighbours stand apart; a jumped-to booking flashes */
+.ov-block.alt { background: linear-gradient(100deg, #2babc2, #5fc4d6); color: #04323a; }
+.ov-block.alt small { opacity: .8; }
+@keyframes sch-flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(0, 151, 178, 0); } 30% { box-shadow: 0 0 0 5px rgba(0, 151, 178, .55); } }
+.sch-card.flash, .sch-table tr.flash td { animation: sch-flash 1.6s ease 2; }
+@media (prefers-reduced-motion: reduce) { .sch-card.flash, .sch-table tr.flash td { animation: none; outline: 3px solid var(--accent); } }
+/* v2.27: the list as separate glass rows with a small gap */
+.sch-glass:has(> .sch-table) { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; overflow-x: auto; }
+.sch-table { border-collapse: separate; border-spacing: 0 8px; }
+.sch-table thead th { background: none; border: 0; padding-bottom: 0; }
+.sch-table tbody td { background: rgba(255, 255, 255, .55); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid rgba(255, 255, 255, .7); border-bottom: 1px solid rgba(0, 99, 113, .08); }
+.sch-table tbody td:first-child { border-radius: 14px 0 0 14px; border-left: 1px solid rgba(255, 255, 255, .7); }
+.sch-table tbody td:last-child { border-radius: 0 14px 14px 0; border-right: 1px solid rgba(0, 99, 113, .08); }
+.sch-table tbody tr:hover td { background: rgba(255, 255, 255, .8); }
+:root[data-theme="dark"] .sch-table tbody td { background: rgba(27, 33, 36, .55); border-color: rgba(255, 255, 255, .08); }
+:root[data-theme="dark"] .sch-table tbody tr:hover td { background: rgba(27, 33, 36, .8); }

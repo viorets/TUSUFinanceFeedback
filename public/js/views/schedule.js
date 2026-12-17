@@ -30,6 +30,16 @@ export async function render(page, ctx) {
     else return;
     draw();
   });
+  // An overview block jumps to its booking's card or list row (v2.27), not to the organization page.
+  page.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-goto]');
+    if (!go) return;
+    e.preventDefault();
+    const el = document.getElementById(go.dataset.goto);
+    if (!el) return;
+    el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  });
   draw();
   try {
     const fresh = await cached('boot');
@@ -96,13 +106,13 @@ function paint(page, boot) {
       if (asList) {
         return `<section class="sch-day">${head}<div class="sch-glass scroll-x"><table class="grid-table sch-table"><thead><tr><th>${tr('Time', 'เวลา')}</th><th>${tr('Organization', 'องค์กร')}</th>
           <th>${tr('Campus · Category', 'ศูนย์ · หมวด')}</th><th class="r">${tr('Projects', 'โครงการ')}</th><th>${tr('Starts in', 'เริ่มในอีก')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
-          <tr><td class="num"><b>${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b></td>
+          <tr id="${esc(bkId(b))}"><td class="num"><b>${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b></td>
           <td class="sch-orgcell"><span class="mono muted">${esc(b.ref)}</span> <a href="#/org/${encodeURIComponent(b.ref)}/pitching" title="${esc(b.org.en || b.ref)}">${esc(b.org.en || b.ref)}</a></td>
           <td class="small">${esc(tags(b).filter(Boolean).join(' · ')) || '<span class="muted">—</span>'}</td><td class="r num">${b.n}</td>
           <td>${status(b, now)}</td><td>${joinLink(b, now, first) || closed(b, now)}</td></tr>`).join('')}</tbody></table></div></section>`;
       }
       return `<section class="sch-day">${head}<div class="sch-grid">${items.map((b) => `
-        <article class="sch-card${isNow(b, now) ? ' live' : ''}">
+        <article class="sch-card${isNow(b, now) ? ' live' : ''}" id="${esc(bkId(b))}">
           <div class="sch-top"><b class="num sch-time">${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b>${status(b, now)}</div>
           <a class="sch-org" href="#/org/${encodeURIComponent(b.ref)}/pitching">${esc(b.org.en || b.ref)}</a>
           <div class="sch-meta"><span class="mono">${esc(b.ref)}</span><span>${nProjects(b.n)}</span></div>
@@ -115,6 +125,7 @@ function paint(page, boot) {
 }
 
 let tick = 0;
+const bkId = (b) => `bk-${b.ref}-${b.date}-${b.start.replace(':', '')}`;
 let ovDay = ''; // the overview's day when no Day filter is set
 
 // Overview (v2.27): one day as a timeline, a column per room (committee), each booking a block at its time, like the
@@ -143,8 +154,8 @@ function overview(list, days, now) {
         return `<div class="ov-room"><b title="${esc(r)}">${esc(r)}</b><small class="muted">${tr('{n} booked', 'จอง {n}', { n })}</small></div>`; }).join('')}
       <div class="ov-axis" style="height:${y(hi)}px">${ticks.map((m) => `<span style="top:${y(m)}px">${hhmm(m)}</span>`).join('')}</div>
       ${rooms.map((r) => `<div class="ov-col" style="height:${y(hi)}px">${ticks.map((m) => `<i style="top:${y(m)}px"></i>`).join('')}${line}
-        ${items.filter((b) => (roomOf(b) || '—') === r).map((b) => `<a class="ov-block${mins(b.end) - mins(b.start) < 30 ? ' short' : ''}${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/org/${encodeURIComponent(b.ref)}/pitching"
-          style="top:${y(mins(b.start))}px;height:${Math.max(y(mins(b.end)) - y(mins(b.start)) - 2, 18)}px" title="${esc(`${b.start}–${b.end} · ${b.org.en || b.ref} · ${b.ref}`)}">
+        ${items.filter((b) => (roomOf(b) || '—') === r).map((b, i) => `<a class="ov-block${i % 2 ? ' alt' : ''}${mins(b.end) - mins(b.start) < 30 ? ' short' : ''}${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/schedule" data-goto="${esc(bkId(b))}"
+          style="top:${y(mins(b.start)) + 2}px;height:${Math.max(y(mins(b.end)) - y(mins(b.start)) - 4, 18)}px" title="${esc(`${b.start}–${b.end} · ${b.org.en || b.ref} · ${b.ref}`)}">
           <b>${esc(b.org.en || b.ref)}</b><small>${esc(b.start)}–${esc(b.end)} · ${nProjects(b.n)}</small></a>`).join('')}</div>`).join('')}
     </div></div></section>`;
 }
