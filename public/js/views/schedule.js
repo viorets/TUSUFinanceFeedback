@@ -5,7 +5,7 @@ import { tr, locale } from '../i18n.js';
 import { $, esc, icon, toast } from '../ui.js';
 import { cached, peek } from '../api.js';
 import { ORGS, CAMPUSES } from '../masterdata.js';
-import { timeLeft, meetLink } from '../project.js';
+import { timeLeft } from '../project.js';
 
 const F = { q: '', day: '', room: '', campus: '' }; // kept while the site is open
 const viewOf = () => (localStorage.getItem('schedView') === 'list' ? 'list' : 'cards');
@@ -79,26 +79,57 @@ function paint(page, boot) {
     return;
   }
   const asList = viewOf() === 'list';
-  $('#days', page).innerHTML = shown.map((d) => {
-    const items = list.filter((b) => b.date === d);
-    const head = `<h2>${esc(dayName(d))} <span class="muted">· ${tr('{n} bookings', '{n} การจอง', { n: items.length })}</span></h2>`;
-    if (asList) {
-      return `<section class="sch-day">${head}<div class="group scroll-x"><table class="grid-table sch-table"><thead><tr><th>${tr('Time', 'เวลา')}</th><th>${tr('Organization', 'องค์กร')}</th>
-        <th>${tr('Projects', 'โครงการ')}</th><th>${tr('Room', 'ห้อง')}</th><th>${tr('Time left', 'เหลือเวลา')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
-        <tr><td class="num nowrap"><b>${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b></td>
-        <td><a href="#/org/${encodeURIComponent(b.ref)}/pitching">${esc(b.org.en || b.ref)}</a><small class="muted mono block">${esc(b.ref)}</small></td>
-        <td class="num">${b.n}</td><td class="small">${esc(roomOf(b)) || '<span class="muted">—</span>'}</td>
-        <td class="small">${esc(timeLeft(b)) || '<span class="muted">—</span>'}</td><td class="small">${meetLink(b, '<span class="muted">—</span>')}</td></tr>`).join('')}</tbody></table></div></section>`;
-    }
-    return `<section class="sch-day">${head}<div class="sch-grid">${items.map((b) => {
-      const left = timeLeft(b);
-      return `<a class="sch-card" href="#/org/${encodeURIComponent(b.ref)}/pitching">
-        <b class="num sch-time">${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b>
-        <span class="sch-org">${esc(b.org.en || b.ref)}</span>
-        <small class="muted mono">${esc(b.ref)} · ${nProjects(b.n)}</small>
-        ${roomOf(b) ? `<small class="sch-room">${icon('user', 14)}${esc(roomOf(b))}</small>` : ''}
-        ${left ? `<span class="pill blue">${esc(left)}</span>` : ''}
-      </a>`;
-    }).join('')}</div></section>`;
-  }).join('');
+  const now = Date.now();
+  const first = firstStart(all, now);
+  $('#days', page).innerHTML = `<p class="sch-note">${icon('clock', 16)}<span>${tr(
+    'Each time shows how long until that pitch starts. Meeting links open 15 minutes before a pitch starts and stay until it ends; the next pitch’s link is always shown.',
+    'เวลาบนแต่ละรายการคือเวลาที่เหลือก่อนเริ่มนำเสนอ ลิงก์ประชุมจะแสดง 15 นาทีก่อนเริ่มและแสดงจนจบการนำเสนอ ส่วนการนำเสนอถัดไปจะแสดงลิงก์เสมอ')}</span></p>`
+    + shown.map((d) => {
+      const items = list.filter((b) => b.date === d);
+      const head = `<h2>${esc(dayName(d))} <span class="muted">· ${tr('{n} bookings', '{n} การจอง', { n: items.length })}</span></h2>`;
+      if (asList) {
+        return `<section class="sch-day">${head}<div class="sch-glass scroll-x"><table class="grid-table sch-table"><thead><tr><th>${tr('Time', 'เวลา')}</th><th>${tr('Organization', 'องค์กร')}</th>
+          <th class="r">${tr('Projects', 'โครงการ')}</th><th>${tr('Room', 'ห้อง')}</th><th>${tr('Starts in', 'เริ่มในอีก')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr></thead><tbody>${items.map((b) => `
+          <tr><td class="num"><b>${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b></td>
+          <td class="sch-orgcell"><span class="mono muted">${esc(b.ref)}</span> <a href="#/org/${encodeURIComponent(b.ref)}/pitching" title="${esc(b.org.en || b.ref)}">${esc(b.org.en || b.ref)}</a></td>
+          <td class="r num">${b.n}</td><td>${esc(roomOf(b)) || '<span class="muted">—</span>'}</td>
+          <td>${status(b, now)}</td><td>${joinLink(b, now, first) || '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table></div></section>`;
+      }
+      return `<section class="sch-day">${head}<div class="sch-grid">${items.map((b) => `
+        <article class="sch-card${isNow(b, now) ? ' live' : ''}">
+          <div class="sch-top"><b class="num sch-time">${esc(b.start)}${b.end ? `–${esc(b.end)}` : ''}</b>${status(b, now)}</div>
+          <a class="sch-org" href="#/org/${encodeURIComponent(b.ref)}/pitching">${esc(b.org.en || b.ref)}</a>
+          <div class="sch-meta"><span class="mono">${esc(b.ref)}</span><span>${nProjects(b.n)}</span></div>
+          ${roomOf(b) ? `<div class="sch-room">${icon('user', 14)}${esc(roomOf(b))}</div>` : ''}
+          <div class="sch-foot">${joinLink(b, now, first, true) || `<span class="muted small">${icon('clock', 14)}${tr('Link opens at {t}', 'ลิงก์เปิดเวลา {t}', { t: opensAt(b) })}</span>`}</div>
+        </article>`).join('')}</div></section>`;
+    }).join('');
+  clearInterval(tick);
+  tick = setInterval(() => { if (!page.isConnected) clearInterval(tick); else paint(page, boot); }, 60e3); // links open on time
+}
+
+let tick = 0;
+const at = (b, t) => Date.parse(`${b.date}T${String(t || '').padStart(5, '0')}:00+07:00`); // slot times are Bangkok time
+const endOf = (b) => (b.end ? at(b, b.end) : at(b, b.start) + 20 * 60e3);
+const isNow = (b, now) => now >= at(b, b.start) && now < endOf(b);
+// The start time of the next pitch (the earliest one not ended yet): its bookings always show their link.
+export function firstStart(list, now) {
+  const next = list.filter((b) => b.link && endOf(b) > now).map((b) => at(b, b.start)).sort((a, b) => a - b)[0];
+  return next ?? null;
+}
+// The meeting link from 15 minutes before the start until the end, and always for the next pitch.
+export function linkOpen(b, now, first) {
+  if (!b.link || now >= endOf(b)) return false;
+  return at(b, b.start) === first || now >= at(b, b.start) - 15 * 60e3;
+}
+const opensAt = (b) => { const m = (Number(b.start.slice(0, 2)) * 60 + Number(b.start.slice(3, 5)) - 15 + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const joinLink = (b, now, first, button) => (linkOpen(b, now, first)
+  ? `<a class="${button ? 'btn primary sch-join' : 'sch-joinlink'}" href="${esc(b.link)}" target="_blank" rel="noopener">${icon('ext', 15)}${tr('Join meeting', 'เข้าร่วมประชุม')}</a>` : '');
+// "Starts in 9 hours" / "Pitching now" / "Pitched".
+function status(b, now) {
+  const left = timeLeft(b, now);
+  if (!left) return '';
+  if (isNow(b, now)) return `<span class="pill green">${tr('Pitching now', 'กำลังนำเสนอ')}</span>`;
+  if (now >= endOf(b)) return `<span class="pill">${esc(left)}</span>`;
+  return `<span class="pill blue">${tr('Starts in {t}', 'เริ่มในอีก {t}', { t: left })}</span>`;
 }

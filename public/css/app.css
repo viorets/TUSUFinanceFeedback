@@ -790,17 +790,36 @@ svg.chart [data-tip]:hover { opacity: .85; }
 /* v2.22: "A new version is out" (api.js newVersion) */
 .new-version { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
 
-/* Pitch schedule (v2.27): one section per day, a card per booking */
-.sch-day + .sch-day { margin-top: 28px; }
-.sch-day h2 { font-size: 18px; margin: 0 0 12px; }
-.sch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-.sch-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; background: var(--bg2); border-radius: var(--radius); box-shadow: var(--shadow); color: inherit; text-decoration: none; }
-.sch-card:hover, .sch-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sch-time { font-size: 18px; color: var(--accent); }
-.sch-org { font-weight: 600; }
-.sch-room { display: inline-flex; align-items: center; gap: 5px; }
-.sch-bar { flex-wrap: wrap; align-items: center; }
+/* Pitch schedule (v2.27): frosted glass panels (the phase bar's recipe) over the page gradient: the filter bar, one
+   card per booking, the list's table panel. A pitch on now glows. Reduced transparency → solid panels. */
+.sch-glass, .sch-card, .sch-bar { background: rgba(255, 255, 255, .45); backdrop-filter: saturate(180%) blur(24px); -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid rgba(255, 255, 255, .65); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 8px 28px rgba(0, 60, 90, .1); border-radius: 22px; }
+:root[data-theme="dark"] :is(.sch-glass, .sch-card, .sch-bar) { background: rgba(27, 33, 36, .45); border-color: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 28px rgba(0, 0, 0, .4); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sch-glass, .sch-card, .sch-bar) { background: rgba(27, 33, 36, .45); border-color: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 28px rgba(0, 0, 0, .4); } }
+@media (prefers-reduced-transparency: reduce) { :is(.sch-glass, .sch-card, .sch-bar) { background: var(--bg2); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+.sch-bar { position: sticky; top: calc(var(--chrome-h, 104px) + 8px); z-index: 15; flex-wrap: wrap; align-items: center; padding: 8px 10px 8px 16px; }
 .sch-bar select { width: auto; min-height: 40px; padding: 6px 12px; font-size: 15px; }
 .sch-view { margin-left: auto; }
-.sch-table td { vertical-align: top; }
-.sch-table .nowrap { white-space: nowrap; }
+.sch-note { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 18px; font-size: 14px; color: var(--text2); }
+.sch-note .ic { flex: none; margin-top: 2px; }
+.sch-day + .sch-day { margin-top: 30px; }
+.sch-day h2 { font-size: 18px; margin: 0 0 12px; }
+.sch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.sch-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; transition: transform .15s ease, box-shadow .15s ease; }
+.sch-card:hover { transform: translateY(-2px); }
+.sch-card.live { border-color: rgba(31, 157, 85, .55); box-shadow: 0 0 0 2px rgba(31, 157, 85, .25), 0 8px 28px rgba(0, 60, 90, .12); }
+.sch-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sch-time { font-size: 20px; color: var(--accent); letter-spacing: -.01em; }
+.sch-org { font-weight: 600; color: inherit; line-height: 1.35; }
+.sch-org:hover { color: var(--accent); }
+.sch-meta { display: flex; gap: 6px 12px; flex-wrap: wrap; font-size: 13px; color: var(--text2); }
+.sch-room { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); }
+.sch-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(0, 99, 113, .1); }
+.sch-foot .small { display: inline-flex; align-items: center; gap: 6px; }
+.sch-join { width: 100%; justify-content: center; }
+.sch-joinlink { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; }
+.sch-glass { overflow-x: auto; }
+.sch-table { background: transparent; }
+.sch-table td, .sch-table th { white-space: nowrap; vertical-align: middle; }
+.sch-orgcell { max-width: 460px; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .sch-card { transition: none; } .sch-card:hover { transform: none; } }
