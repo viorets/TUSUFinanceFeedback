@@ -1572,8 +1572,12 @@ function schedule_() {
     const time = function (v) { return fmt(v, 'HH:mm'); };
     // The formatted slots are cached under the Sheet's last-updated time (v2.11; it was read on every request before).
     // Formatted first: the cache keeps JSON, which would turn the Sheet's dates into ISO strings.
-    const c = CacheService.getScriptCache(); const key = 'sched@' + stamp_('schedule');
-    let out = id ? cacheGet_(c, key) : [];
+    const fsp = fsProject_();
+    const c = CacheService.getScriptCache(); const key = (fsp ? 'schedfs@' : 'sched@') + stamp_('schedule');
+    let out = fsp || id ? cacheGet_(c, key) : [];
+    if (out === undefined && fsp) {
+      try { out = fsSchedule_(fsp); } catch (e) { console.warn('Pitching bookings: ' + e.message); if (!id) out = []; } // falls back to the Sheet
+    }
     if (out === undefined) {
       out = rows_(SpreadsheetApp.openById(id).getSheetByName('Schedule')).filter(function (r) { return PROJECT_REF.test(String(r['Project Ref'] || '')); }).map(function (r) {
         const link = String(r['Meeting Link'] || '').trim();
@@ -1584,6 +1588,51 @@ function schedule_() {
     }
     return out;
   });
+}
+
+// v2.27: the pitching site's Firebase project (script property PITCHING_PROJECT, e.g. tusu-budget-pitching). When set,
+// the slots come straight from its Firestore bookings, read with the script owner's Google access (an Owner / Datastore
+// Viewer there); the Schedule Sheet is then only the fallback when the read fails.
+function fsProject_() { return PropertiesService.getScriptProperties().getProperty('PITCHING_PROJECT') || ''; }
+
+// bookings/{round}_{org} of the current round (meta/app.round) = { org, committee, date, start (minutes), count, unit }:
+// one block per organization, so each of its projects P01..Pnn gets the whole block. Room = committee name, link =
+// committeeLinks/{code}.link.
+function fsSchedule_(project) {
+  const base = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/databases/(default)/documents';
+  const fetch = function (path, body) {
+    const r = UrlFetchApp.fetch(base + path, { method: body ? 'post' : 'get', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, payload: body ? JSON.stringify(body) : undefined });
+    if (r.getResponseCode() !== 200) throw new Error(r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+    return JSON.parse(r.getContentText());
+  };
+  const val = function (v) { return !v ? null : 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? v.doubleValue : null; };
+  const f = function (d, k) { return val(d && d.fields && d.fields[k]); };
+  const code = function (d) { return d.name.slice(d.name.lastIndexOf('/') + 1); };
+  const list = function (col) {
+    let out = []; let page = '';
+    do { const r = fetch('/' + col + '?pageSize=300' + (page ? '&pageToken=' + encodeURIComponent(page) : '')); out = out.concat(r.documents || []); page = r.nextPageToken; } while (page);
+    return out;
+  };
+  const round = f(fetch('/meta/app'), 'round');
+  if (!round) return [];
+  const names = {}; list('committees').forEach(function (d) { names[code(d)] = f(d, 'name') || code(d); });
+  const links = {}; list('committeeLinks').forEach(function (d) { links[code(d)] = f(d, 'link') || ''; });
+  const docs = fetch(':runQuery', { structuredQuery: { from: [{ collectionId: 'bookings' }],
+    where: { fieldFilter: { field: { fieldPath: 'round' }, op: 'EQUAL', value: { stringValue: round } } } } });
+  const hm = function (m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); };
+  const out = [];
+  docs.forEach(function (x) {
+    const d = x.document; if (!d) return;
+    const org = f(d, 'org'); const date = f(d, 'date'); const start = f(d, 'start'); const n = f(d, 'count') || 0; const unit = f(d, 'unit') || 0;
+    if (!ORG_REF.test(String(org)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || start == null) return;
+    const com = f(d, 'committee'); const link = String(links[com] || '');
+    for (let i = 1; i <= n; i++) {
+      out.push({ ref: org + '-P' + ('0' + i).slice(-2), date: date, start: hm(start), end: hm(start + n * unit), room: names[com] || com || '',
+        link: /^https:\/\/\S+$/.test(link) ? link : '' });
+    }
+  });
+  return out;
 }
 
 /* ---------- rules ---------- */
@@ -1954,6 +2003,8 @@ function stamp_(name) {
   return stamp0_(name);
 }
 function stamp0_(name) {
+  // v2.27: Firestore has no cheap last-updated time, so the pitching bookings are read again every STAMP_SECONDS.
+  if (name === 'schedule' && fsProject_()) return 'f' + Math.floor(Date.now() / (STAMP_SECONDS * 1000));
   return memo_('stamp:' + name, function () {
     const c = CacheService.getScriptCache();
     const hit = c.get('stamp:' + name);

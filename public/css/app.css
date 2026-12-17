@@ -799,3 +799,8 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .sch-time { font-size: 18px; color: var(--accent); }
 .sch-org { font-weight: 600; }
 .sch-room { display: inline-flex; align-items: center; gap: 5px; }
+.sch-bar { flex-wrap: wrap; align-items: center; }
+.sch-bar select { width: auto; min-height: 40px; padding: 6px 12px; font-size: 15px; }
+.sch-view { margin-left: auto; }
+.sch-table td { vertical-align: top; }
+.sch-table .nowrap { white-space: nowrap; }
