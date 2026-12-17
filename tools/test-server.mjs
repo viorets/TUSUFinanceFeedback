@@ -227,4 +227,47 @@ test('One editor at a time: a second person waits, an unanswered request times o
   assert.equal(step(late, 'claim', B, 50e3 + 61e3).out.state, 'mine'); // A stopped beating for over a minute
 });
 
+// v2.28: the pitching bookings from Firestore. A fake Firestore (UrlFetchApp) and an in-memory cache.
+function withFirestore(bookings) {
+  const g = load();
+  const calls = []; const cache = {};
+  const doc = (name, fields) => ({ name: 'p/' + name, fields: Object.fromEntries(Object.entries(fields).map(([k, v]) =>
+    [k, typeof v === 'number' ? { integerValue: String(v) } : { stringValue: v }])) });
+  Object.assign(g, {
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ PITCHING_PROJECT: 'pitch', SCHEDULE_SHEET_ID: 'sheet' })[k] || null }) },
+    ScriptApp: { getOAuthToken: () => 'owner-token' },
+    CacheService: { getScriptCache: () => ({}) },
+    Session: { getScriptTimeZone: () => 'Asia/Bangkok' },
+    cacheGet_: (c, k) => cache[k], cachePut_: (c, k, v) => { cache[k] = JSON.parse(JSON.stringify(v)); },
+    UrlFetchApp: { fetch: (url) => {
+      calls.push(url);
+      const body = url.endsWith('/meta/app') ? doc('app', { round: '2569B' })
+        : url.includes('/committees?') ? { documents: [doc('C07', { name: 'TPC (Thaprachan)' })] }
+        : url.includes('/committeeLinks?') ? { documents: [doc('C07', { link: 'https://teams/x' })] }
+        : bookings.map((b) => ({ document: doc('b', b) }));
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
+    } },
+  });
+  const fresh = () => vm.runInContext('MEMO_ = {}', g); // a new request
+  return { g, calls, cache, fresh };
+}
+
+test('Firestore bookings: one row per organization, cached so the next request reads nothing (v2.28)', () => {
+  const { g, calls, fresh } = withFirestore([{ org: 'TP-OTH-02', committee: 'C07', date: '2026-12-18', start: 600, count: 3, unit: 15 }]);
+  const rows = g.schedule_();
+  assert.deepEqual(JSON.parse(JSON.stringify(rows)), [{ ref: 'TP-OTH-02', date: '2026-12-18', start: '10:00', end: '10:45', room: 'TPC (Thaprachan)', link: 'https://teams/x' }]);
+  assert.equal(calls.length, 4);
+  fresh(); g.schedule_();
+  assert.equal(calls.length, 4, 'the second request came from the cache');
+  assert.equal(vm.runInContext('SCHED_SAVED_', g), false);
+});
+
+test('Booked slots go to the projects that exist, not to P01..Pn by slot count (v2.28)', () => {
+  const { g } = withFirestore([]);
+  const r = { ref: 'TP-OTH-02' };
+  assert.deepEqual([...g.slotRefs_(r, ['TP-OTH-02-P01', 'TP-OTH-02-P05', 'TP-OTH-03-P01'])], ['TP-OTH-02-P01', 'TP-OTH-02-P05']);
+  assert.deepEqual([...g.slotRefs_(r, [])], ['TP-OTH-02']); // no known projects: the booking still shows
+  assert.deepEqual([...g.slotRefs_({ ref: 'TP-OTH-02-P02' }, ['TP-OTH-02-P01', 'TP-OTH-02-P02'])], ['TP-OTH-02-P02']); // a Sheet row
+});
+
 console.log(n, 'passed');

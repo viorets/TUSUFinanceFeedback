@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.27';
+const CODE_VERSION = 'v2.28';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -231,19 +231,20 @@ function boot_(req, user) {
       if (fin != null) x.approved = (x.approved || 0) + fin;
       if (resub[ref] && resub[ref]['Decision'] === 'Approved') { x.ok++; if (fin != null) x.fin = (x.fin || 0) + fin; }
     });
+    const pOf = {}; s.projects.forEach(function (p) { (pOf[p['Org Ref']] = pOf[p['Org Ref']] || []).push(p['Project Ref']); });
     schedule_().forEach(function (r) {
       const ref = String(r.ref).replace(/-P\d+$/, '');
-      if (orgs[ref] && r.date) orgs[ref].slots.push([r.date, r.start, r.end, r.room, r.link]);
+      if (orgs[ref] && r.date) slotRefs_(r, pOf[ref] || []).forEach(function () { orgs[ref].slots.push([r.date, r.start, r.end, r.room, r.link]); });
     });
     users_().forEach(function (u) { u.orgs.forEach(function (ref) { org(ref).people.push(u.email); }); });
-    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_(), lampang: lampangIn_() };
+    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_(), lampang: lampangIn_(), schedSaved: SCHED_SAVED_ };
   });
   // names: display name per email (set in the admin console); the site shows the email where none is set.
   const names = {};
   users_().forEach(function (u) { if (u.name) names[u.email] = u.name; });
   const out = { me: { email: user.email, role: user.role, owner: user.email === owner_(), control: canControl_(user), log: canLog_(user), case: canCase_(user) },
     orgs: core.orgs, removed: core.removed, closed: core.closed, texts: core.texts, required: core.required, phases: core.phases,
-    dates: core.dates, link: core.link, showEst: core.showEst, lampang: core.lampang, rounds: core.rounds, master: core.master, names: names };
+    dates: core.dates, link: core.link, showEst: core.showEst, lampang: core.lampang, rounds: core.rounds, master: core.master, names: names, schedSaved: !!core.schedSaved };
   // The person-in-charge picker (v2.10: Staff too).
   out.users = users_().filter(function (u) { return u.role; }).map(function (u) { return u.email; });
   return out;
@@ -273,7 +274,7 @@ function org_(req, user) {
     const resub = {};
     tabRows_('Resubmission').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) resub[r['Project Ref']] = resubOut_(r); });
     const slots = {};
-    schedule_().forEach(function (r) { if (refs.indexOf(r.ref) >= 0) slots[r.ref] = r; });
+    schedule_().forEach(function (r) { slotRefs_(r, refs).forEach(function (p) { slots[p] = r; }); });
     // Re-submitted data (v2.13): the organization's latest Re-Submission round and its projects, by Project Ref.
     const ro = s.resubOrgs.filter(function (x) { return x['Org Ref'] === ref; })
       .sort(function (a, b) { return orgKey_(a) < orgKey_(b) ? 1 : -1; })[0];
@@ -1572,22 +1573,40 @@ function schedule_() {
     const time = function (v) { return fmt(v, 'HH:mm'); };
     // The formatted slots are cached under the Sheet's last-updated time (v2.11; it was read on every request before).
     // Formatted first: the cache keeps JSON, which would turn the Sheet's dates into ISO strings.
+    // v2.28: cached as { rows, saved } (saved = Firestore failed, so these are the Sheet's saved times). The Firestore
+    // result is cached too (v2.27 dropped it, so every request read Firestore again), for FS_SECONDS.
     const fsp = fsProject_();
-    const c = CacheService.getScriptCache(); const key = (fsp ? 'schedfs@' : 'sched@') + stamp_('schedule');
-    let out = fsp || id ? cacheGet_(c, key) : [];
-    if (out === undefined && fsp) {
-      try { out = fsSchedule_(fsp); } catch (e) { console.warn('Pitching bookings: ' + e.message); if (!id) out = []; } // falls back to the Sheet
+    const c = CacheService.getScriptCache(); const key = fsp ? 'schedfs2@' + fsBucket_() : 'sched2@' + stamp_('schedule');
+    let got = fsp || id ? cacheGet_(c, key) : { rows: [], saved: false };
+    if (got === undefined) {
+      let rows; let saved = false;
+      if (fsp) try { rows = fsSchedule_(fsp); } catch (e) { console.warn('Pitching bookings: ' + e.message); saved = !!id; if (!id) rows = []; } // falls back to the Sheet
+      if (rows === undefined) {
+        rows = rows_(SpreadsheetApp.openById(id).getSheetByName('Schedule')).filter(function (r) { return PROJECT_REF.test(String(r['Project Ref'] || '')); }).map(function (r) {
+          const link = String(r['Meeting Link'] || '').trim();
+          return { ref: r['Project Ref'], date: day(r['Date']), start: time(r['Start']), end: time(r['End']), room: String(r['Room'] || ''),
+            link: /^https:\/\/\S+$/.test(link) ? link : '' };
+        });
+      }
+      got = { rows: rows, saved: saved };
+      cachePut_(c, key, got, fsp ? FS_SECONDS : undefined);
     }
-    if (out === undefined) {
-      out = rows_(SpreadsheetApp.openById(id).getSheetByName('Schedule')).filter(function (r) { return PROJECT_REF.test(String(r['Project Ref'] || '')); }).map(function (r) {
-        const link = String(r['Meeting Link'] || '').trim();
-        return { ref: r['Project Ref'], date: day(r['Date']), start: time(r['Start']), end: time(r['End']), room: String(r['Room'] || ''),
-          link: /^https:\/\/\S+$/.test(link) ? link : '' };
-      });
-      cachePut_(c, key, out);
-    }
-    return out;
+    SCHED_SAVED_ = !!got.saved;
+    return got.rows;
   });
+}
+let SCHED_SAVED_ = false; // set by schedule_(): the times shown are the Sheet's saved copy, as Firestore could not be read
+const FS_SECONDS = 180; // v2.28: how long the pitching bookings read from Firestore are kept (was 30 s)
+function fsBucket_() { return 'f' + Math.floor(Date.now() / (FS_SECONDS * 1000)); }
+
+// The project refs one schedule row covers, of the refs given. A Firestore row is one organization's whole block
+// (ref = Org Ref, v2.28): every project of that organization gets it, however many slots were booked. A Sheet row is
+// one project. An organization with no known projects keeps its block under its own ref, so it still shows.
+function slotRefs_(r, refs) {
+  const ref = String(r.ref);
+  if (!ORG_REF.test(ref)) return refs.indexOf(ref) >= 0 ? [ref] : [];
+  const mine = refs.filter(function (p) { return p.indexOf(ref + '-P') === 0; });
+  return mine.length ? mine : [ref];
 }
 
 // v2.27: the pitching site's Firebase project (script property PITCHING_PROJECT, e.g. tusu-budget-pitching). When set,
@@ -1602,7 +1621,7 @@ function fsSchedule_(project) {
   const base = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/databases/(default)/documents';
   const fetch = function (path, body) {
     const r = UrlFetchApp.fetch(base + path, { method: body ? 'post' : 'get', contentType: 'application/json', muteHttpExceptions: true,
-      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, payload: body ? JSON.stringify(body) : undefined });
+      headers: { Authorization: 'Bearer ' + fsToken_() }, payload: body ? JSON.stringify(body) : undefined });
     if (r.getResponseCode() !== 200) throw new Error(r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
     return JSON.parse(r.getContentText());
   };
@@ -1627,12 +1646,32 @@ function fsSchedule_(project) {
     const org = f(d, 'org'); const date = f(d, 'date'); const start = f(d, 'start'); const n = f(d, 'count') || 0; const unit = f(d, 'unit') || 0;
     if (!ORG_REF.test(String(org)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || start == null) return;
     const com = f(d, 'committee'); const link = String(links[com] || '');
-    for (let i = 1; i <= n; i++) {
-      out.push({ ref: org + '-P' + ('0' + i).slice(-2), date: date, start: hm(start), end: hm(start + n * unit), room: names[com] || com || '',
-        link: /^https:\/\/\S+$/.test(link) ? link : '' });
-    }
+    // One row per organization (v2.28): its projects are matched by slotRefs_, not guessed from the slot count.
+    out.push({ ref: org, date: date, start: hm(start), end: hm(start + n * unit), room: names[com] || com || '',
+      link: /^https:\/\/\S+$/.test(link) ? link : '' });
   });
   return out;
+}
+
+// The access token for the pitching site's Firestore (v2.28). With script property PITCHING_SA (a service account's
+// JSON key, the account given only "Cloud Datastore Viewer" on that project) the read can only read that one project;
+// without it, the script owner's own access (the datastore scope in appsscript.json) is used as before.
+function fsToken_() {
+  const key = PropertiesService.getScriptProperties().getProperty('PITCHING_SA');
+  if (!key) return ScriptApp.getOAuthToken();
+  return memo_('fsTok', function () {
+    const c = CacheService.getScriptCache(); const hit = c.get('fsTok'); if (hit) return hit;
+    const k = JSON.parse(key); const now = Math.floor(Date.now() / 1000);
+    const b64 = function (s) { return Utilities.base64EncodeWebSafe(s).replace(/=+$/, ''); };
+    const body = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64(JSON.stringify({ iss: k.client_email,
+      scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+    const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', muteHttpExceptions: true,
+      payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: body + '.' + b64(Utilities.computeRsaSha256Signature(body, k.private_key)) } });
+    if (r.getResponseCode() !== 200) throw new Error('Service account token: ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+    const t = JSON.parse(r.getContentText()).access_token;
+    c.put('fsTok', t, 3000); // tokens last an hour
+    return t;
+  });
 }
 
 /* ---------- rules ---------- */
@@ -2003,8 +2042,14 @@ function stamp_(name) {
   return stamp0_(name);
 }
 function stamp0_(name) {
-  // v2.27: Firestore has no cheap last-updated time, so the pitching bookings are read again every STAMP_SECONDS.
-  if (name === 'schedule' && fsProject_()) return 'f' + Math.floor(Date.now() / (STAMP_SECONDS * 1000));
+  // Firestore has no cheap last-updated time: the bookings are read again every FS_SECONDS (schedule_), and this stamp
+  // is a digest of what was read (v2.28), so cached pages are rebuilt only when a booking really changed.
+  if (name === 'schedule' && fsProject_()) {
+    return memo_('stamp:fs', function () {
+      const rows = schedule_();
+      return 'h' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify([rows, SCHED_SAVED_]))).slice(0, 12);
+    });
+  }
   return memo_('stamp:' + name, function () {
     const c = CacheService.getScriptCache();
     const hit = c.get('stamp:' + name);

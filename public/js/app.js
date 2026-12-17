@@ -153,7 +153,8 @@ async function render() {
     console.error(e);
     // v2.27: a page open across a release mixes old and new code files ("does not provide an export named …"). One
     // reload a minute loads them all fresh; a second failure shows the error below.
-    if (/export named|dynamically imported module|importing a module script failed/i.test(e?.message || '')
+    // Not while offline (v2.28): the reload would only show the browser's no-connection page.
+    if (navigator.onLine && /export named|dynamically imported module|importing a module script failed/i.test(e?.message || '')
       && Date.now() - Number(sessionStorage.getItem('modReload') || 0) > 60e3) {
       sessionStorage.setItem('modReload', String(Date.now()));
       location.reload();

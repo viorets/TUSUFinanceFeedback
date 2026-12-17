@@ -874,3 +874,14 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .sch-table tbody tr:hover td { background: rgba(255, 255, 255, .8); }
 :root[data-theme="dark"] .sch-table tbody td { background: rgba(27, 33, 36, .55); border-color: rgba(255, 255, 255, .08); }
 :root[data-theme="dark"] .sch-table tbody tr:hover td { background: rgba(27, 33, 36, .8); }
+
+/* v2.28 */
+.sch-note.warn { color: var(--warn, #9a6200); }
+.sch-listview .sch-bar { position: static; } /* List view: the bar scrolls away instead of covering the column headings */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sch-tags .pill { background: rgba(255, 255, 255, .08); }
+  :root:not([data-theme="light"]) :is(.ov-corner, .ov-room) { background: rgba(27, 33, 36, .9); }
+  :root:not([data-theme="light"]) .ov-axis { background: rgba(27, 33, 36, .7); }
+  :root:not([data-theme="light"]) .sch-table tbody td { background: rgba(27, 33, 36, .55); border-color: rgba(255, 255, 255, .08); }
+  :root:not([data-theme="light"]) .sch-table tbody tr:hover td { background: rgba(27, 33, 36, .8); }
+}

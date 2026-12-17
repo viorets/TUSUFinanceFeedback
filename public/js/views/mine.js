@@ -55,7 +55,7 @@ function paint(page, ctx, out) {
   const head = `<tr><th>#</th><th>${tr('Project', 'โครงการ')}</th><th class="r">${tr('Proposed', 'เสนอ')}</th>
     <th>${tr('Pre-pitch progress', 'ความคืบหน้าก่อนนำเสนอ')}</th><th>${tr('Pitching progress', 'ความคืบหน้าการนำเสนอ')}</th><th>${tr('Re-submission progress', 'ความคืบหน้าการส่งแก้ไข')}</th>
     <th>${tr('Pitching time', 'เวลานำเสนอ')}</th><th>${tr('Time left', 'เหลือเวลา')}</th><th>${tr('Meeting link', 'ลิงก์ประชุม')}</th></tr>`;
-  const first = firstOf(orgs);
+  const first = firstOf();
   $('#rows', page).innerHTML = orgs.map(({ ref, data: d }) => {
     const o = ORGS.find((x) => x.code === ref);
     const top = `<tr class="grp"><th colspan="9"><a href="#/org/${encodeURIComponent(ref)}"><span class="mono">${esc(ref)}</span> · ${esc(o?.en || ref)}</a> ${statusPill(d.closed)}</th></tr>`;
@@ -78,7 +78,7 @@ function paint(page, ctx, out) {
   tick = setInterval(() => {
     if (!page.isConnected) { clearInterval(tick); return; }
     page.querySelectorAll('[data-left]').forEach((td) => { td.innerHTML = left(JSON.parse(td.dataset.left)); });
-    const f = firstOf(orgs);
+    const f = firstOf();
     page.querySelectorAll('[data-link]').forEach((td) => { td.innerHTML = link(JSON.parse(td.dataset.link), f); });
   }, 60e3);
   // A row opens its organization's Pitching tab (links inside the row work as links).

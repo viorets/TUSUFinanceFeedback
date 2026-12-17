@@ -6,6 +6,9 @@ import { $, esc, icon, toast } from '../ui.js';
 import { cached, peek } from '../api.js';
 import { ORGS, CAMPUSES, CATEGORIES } from '../masterdata.js';
 import { timeLeft } from '../project.js';
+import { bookings, endOf, isNow, firstStart, linkOpen, lanes } from '../slots.js';
+
+export { bookings, firstStart, linkOpen };
 
 const F = { q: '', day: '', campus: '', cat: '' }; // kept while the site is open
 const viewOf = () => (localStorage.getItem('schedView') === 'list' ? 'list' : 'cards');
@@ -50,16 +53,6 @@ export async function render(page, ctx) {
   }
 }
 
-// One booking per organization and time block: [{ ref, date, start, end, room, link, n }], in time order.
-export function bookings(orgs) {
-  const m = new Map();
-  Object.entries(orgs || {}).forEach(([ref, o]) => (o.slots || []).forEach(([date, start, end, room = '', link = '']) => {
-    const k = `${ref}|${date}|${start}|${end}`;
-    if (m.has(k)) m.get(k).n++; else m.set(k, { ref, date, start, end, room, link, n: 1 });
-  }));
-  return [...m.values()].sort((a, b) => `${a.date} ${a.start} ${a.ref}`.localeCompare(`${b.date} ${b.start} ${b.ref}`));
-}
-
 const dayName = (d, long = true) => { const x = new Date(`${d}T00:00`); return Number.isNaN(+x) ? d : x.toLocaleDateString(locale(), long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' }); };
 const nProjects = (n) => (n === 1 ? tr('1 project', '1 โครงการ') : tr('{n} projects', '{n} โครงการ', { n }));
 const roomOf = (b) => (/^https:/.test(b.room) ? '' : b.room);
@@ -94,9 +87,15 @@ function paint(page, boot) {
     return;
   }
   const asList = viewOf() === 'list';
+  page.classList.toggle('sch-listview', asList);
   const now = Date.now();
   const first = firstStart(all, now);
-  $('#days', page).innerHTML = overview(list, shown, now)
+  // A repaint keeps where the overview was scrolled to (v2.28; the minute refresh sent it back to the top).
+  const ow = $('.ov-wrap', page); const keep = ow && [ow.scrollTop, ow.scrollLeft];
+  $('#days', page).innerHTML = (boot.schedSaved ? `<p class="sch-note warn">${icon('alert', 16)}<span>${tr(
+    'The pitching site could not be read just now, so these are the last saved times. They may be out of date.',
+    'อ่านข้อมูลจากเว็บจองเวลานำเสนอไม่ได้ในขณะนี้ จึงแสดงเวลาที่บันทึกไว้ล่าสุด ซึ่งอาจไม่เป็นปัจจุบัน')}</span></p>` : '')
+    + overview(list, shown, now)
     + `<p class="sch-note">${icon('clock', 16)}<span>${tr(
     'Each time shows how long until that pitch starts. Meeting links open 15 minutes before a pitch starts and stay until it ends; the next pitch’s link is always shown.',
     'เวลาบนแต่ละรายการคือเวลาที่เหลือก่อนเริ่มนำเสนอ ลิงก์ประชุมจะแสดง 15 นาทีก่อนเริ่มและแสดงจนจบการนำเสนอ ส่วนการนำเสนอถัดไปจะแสดงลิงก์เสมอ')}</span></p>`
@@ -120,8 +119,15 @@ function paint(page, boot) {
           <div class="sch-foot">${joinLink(b, now, first, true) || closed(b, now)}</div>
         </article>`).join('')}</div></section>`;
     }).join('');
+  const ow2 = $('.ov-wrap', page);
+  if (keep && ow2) [ow2.scrollTop, ow2.scrollLeft] = keep;
   clearInterval(tick);
-  tick = setInterval(() => { if (!page.isConnected) clearInterval(tick); else paint(page, boot); }, 60e3); // links open on time
+  tick = setInterval(() => {
+    if (!page.isConnected) { clearInterval(tick); return; }
+    // Not while a filter list is open: the repaint rebuilds the lists and would close it. The next minute catches up.
+    if (document.activeElement?.tagName === 'SELECT' && page.contains(document.activeElement)) return;
+    paint(page, boot);
+  }, 60e3); // links open on time
 }
 
 let tick = 0;
@@ -153,24 +159,12 @@ function overview(list, days, now) {
       <div class="ov-corner"></div>${rooms.map((r) => { const n = items.filter((b) => (roomOf(b) || '—') === r).length;
         return `<div class="ov-room"><b title="${esc(r)}">${esc(r)}</b><small class="muted">${tr('{n} booked', 'จอง {n}', { n })}</small></div>`; }).join('')}
       <div class="ov-axis" style="height:${y(hi)}px">${ticks.map((m) => `<span style="top:${y(m)}px">${hhmm(m)}</span>`).join('')}</div>
-      ${rooms.map((r) => `<div class="ov-col" style="height:${y(hi)}px">${ticks.map((m) => `<i style="top:${y(m)}px"></i>`).join('')}${line}
-        ${items.filter((b) => (roomOf(b) || '—') === r).map((b) => `<a class="ov-block${mins(b.end) - mins(b.start) < 30 ? ' short' : ''}${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/schedule" data-goto="${esc(bkId(b))}"
-          style="top:${y(mins(b.start)) + 2}px;height:${Math.max(y(mins(b.end)) - y(mins(b.start)) - 4, 18)}px" title="${esc(`${b.start}–${b.end} · ${b.org.en || b.ref} · ${b.ref}`)}">
-          <b>${esc(b.org.en || b.ref)}</b><small>${esc(b.start)}–${esc(b.end)} · ${nProjects(b.n)}</small></a>`).join('')}</div>`).join('')}
+      ${rooms.map((r) => { const inRoom = items.filter((b) => (roomOf(b) || '—') === r); const ln = lanes(inRoom, mins);
+        return `<div class="ov-col" style="height:${y(hi)}px">${ticks.map((m) => `<i style="top:${y(m)}px"></i>`).join('')}${line}
+        ${inRoom.map((b, i) => `<a class="ov-block${mins(b.end) - mins(b.start) < 30 ? ' short' : ''}${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/schedule" data-goto="${esc(bkId(b))}"
+          style="top:${y(mins(b.start)) + 2}px;height:${Math.max(y(mins(b.end)) - y(mins(b.start)) - 4, 18)}px${ln[i].of > 1 ? `;left:calc(${ln[i].lane} * 100% / ${ln[i].of} + 3px);right:auto;width:calc(100% / ${ln[i].of} - 6px)` : ''}" title="${esc(`${b.start}–${b.end} · ${b.org.en || b.ref} · ${b.ref}`)}">
+          <b>${esc(b.org.en || b.ref)}</b><small>${esc(b.start)}–${esc(b.end)} · ${nProjects(b.n)}</small></a>`).join('')}</div>`; }).join('')}
     </div></div></section>`;
-}
-const at = (b, t) => Date.parse(`${b.date}T${String(t || '').padStart(5, '0')}:00+07:00`); // slot times are Bangkok time
-const endOf = (b) => (b.end ? at(b, b.end) : at(b, b.start) + 20 * 60e3);
-const isNow = (b, now) => now >= at(b, b.start) && now < endOf(b);
-// The start time of the next pitch (the earliest one not ended yet): its bookings always show their link.
-export function firstStart(list, now) {
-  const next = list.filter((b) => b.link && endOf(b) > now).map((b) => at(b, b.start)).sort((a, b) => a - b)[0];
-  return next ?? null;
-}
-// The meeting link from 15 minutes before the start until the end, and always for the next pitch.
-export function linkOpen(b, now, first) {
-  if (!b.link || now >= endOf(b)) return false;
-  return at(b, b.start) === first || now >= at(b, b.start) - 15 * 60e3;
 }
 const opensAt = (b) => { const m = (Number(b.start.slice(0, 2)) * 60 + Number(b.start.slice(3, 5)) - 15 + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const joinLink = (b, now, first, button) => (linkOpen(b, now, first)
