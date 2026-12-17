@@ -237,7 +237,7 @@ function boot_(req, user) {
       if (orgs[ref] && r.date) slotRefs_(r, pOf[ref] || []).forEach(function () { orgs[ref].slots.push([r.date, r.start, r.end, r.room, r.link]); });
     });
     users_().forEach(function (u) { u.orgs.forEach(function (ref) { org(ref).people.push(u.email); }); });
-    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_(), lampang: lampangIn_(), schedSaved: SCHED_SAVED_ };
+    return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_(), lampang: lampangIn_(), schedSaved: SCHED_SAVED_, fsErr: FS_ERR_ };
   });
   // names: display name per email (set in the admin console); the site shows the email where none is set.
   const names = {};
@@ -246,6 +246,7 @@ function boot_(req, user) {
     orgs: core.orgs, removed: core.removed, closed: core.closed, texts: core.texts, required: core.required, phases: core.phases,
     dates: core.dates, link: core.link, showEst: core.showEst, lampang: core.lampang, rounds: core.rounds, master: core.master, names: names, schedSaved: !!core.schedSaved };
   // The person-in-charge picker (v2.10: Staff too).
+  if (user.email === owner_() && core.fsErr) out.fsErr = core.fsErr; // why the bookings could not be read (v2.28)
   out.users = users_().filter(function (u) { return u.role; }).map(function (u) { return u.email; });
   return out;
 }
@@ -1580,7 +1581,14 @@ function schedule_() {
     let got = fsp || id ? cacheGet_(c, key) : { rows: [], saved: false };
     if (got === undefined) {
       let rows; let saved = false;
-      if (fsp) try { rows = fsSchedule_(fsp); } catch (e) { console.warn('Pitching bookings: ' + e.message); saved = !!id; if (!id) rows = []; } // falls back to the Sheet
+      if (fsp) {
+        try { rows = fsSchedule_(fsp); } catch (e) {
+          FS_ERR_ = String(e.message).slice(0, 300); console.warn('Pitching bookings: ' + FS_ERR_);
+          // The service account failed (wrong key, access not active yet): the owner's own access before the Sheet.
+          if (fsSa_()) try { FS_OWNER_ = true; rows = fsSchedule_(fsp); } catch (e2) { FS_ERR_ += ' | owner: ' + String(e2.message).slice(0, 200); }
+          if (rows === undefined) { saved = !!id; if (!id) rows = []; } // falls back to the Sheet
+        }
+      }
       if (rows === undefined) {
         rows = rows_(SpreadsheetApp.openById(id).getSheetByName('Schedule')).filter(function (r) { return PROJECT_REF.test(String(r['Project Ref'] || '')); }).map(function (r) {
           const link = String(r['Meeting Link'] || '').trim();
@@ -1588,13 +1596,16 @@ function schedule_() {
             link: /^https:\/\/\S+$/.test(link) ? link : '' };
         });
       }
-      got = { rows: rows, saved: saved };
+      got = { rows: rows, saved: saved, err: FS_ERR_ };
       cachePut_(c, key, got, fsp ? FS_SECONDS : undefined);
     }
-    SCHED_SAVED_ = !!got.saved;
+    SCHED_SAVED_ = !!got.saved; FS_ERR_ = got.err || '';
     return got.rows;
   });
 }
+let FS_ERR_ = ''; // the last Firestore read error (shown to the owner only), '' = none
+let FS_OWNER_ = false; // read with the owner's own access although PITCHING_SA is set (it failed)
+function fsSa_() { return PropertiesService.getScriptProperties().getProperty('PITCHING_SA') || ''; }
 let SCHED_SAVED_ = false; // set by schedule_(): the times shown are the Sheet's saved copy, as Firestore could not be read
 const FS_SECONDS = 180; // v2.28: how long the pitching bookings read from Firestore are kept (was 30 s)
 function fsBucket_() { return 'f' + Math.floor(Date.now() / (FS_SECONDS * 1000)); }
@@ -1657,8 +1668,8 @@ function fsSchedule_(project) {
 // JSON key, the account given only "Cloud Datastore Viewer" on that project) the read can only read that one project;
 // without it, the script owner's own access (the datastore scope in appsscript.json) is used as before.
 function fsToken_() {
-  const key = PropertiesService.getScriptProperties().getProperty('PITCHING_SA');
-  if (!key) return ScriptApp.getOAuthToken();
+  const key = fsSa_();
+  if (!key || FS_OWNER_) return ScriptApp.getOAuthToken();
   return memo_('fsTok', function () {
     const c = CacheService.getScriptCache(); const hit = c.get('fsTok'); if (hit) return hit;
     const k = JSON.parse(key); const now = Math.floor(Date.now() / 1000);
