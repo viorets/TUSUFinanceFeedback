@@ -151,6 +151,14 @@ async function render() {
     await current.render(page, ctx, route);
   } catch (e) {
     console.error(e);
+    // v2.27: a page open across a release mixes old and new code files ("does not provide an export named …"). One
+    // reload a minute loads them all fresh; a second failure shows the error below.
+    if (/export named|dynamically imported module|importing a module script failed/i.test(e?.message || '')
+      && Date.now() - Number(sessionStorage.getItem('modReload') || 0) > 60e3) {
+      sessionStorage.setItem('modReload', String(Date.now()));
+      location.reload();
+      return;
+    }
     page.innerHTML = `<div class="empty">${icon('alert', 28)}<p>${esc(e.message || e)}</p><div class="table-actions"><button class="btn primary" data-refresh>${icon('refresh', 16)}${tr('Refresh', 'รีเฟรช')}</button><a class="btn" href="#/">${tr('Back to organizations', 'กลับไปที่รายชื่อองค์กร')}</a></div></div>`;
     $('[data-refresh]', page).onclick = refresh;
   }
