@@ -822,7 +822,8 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .sch-join { width: 100%; justify-content: center; }
 .sch-joinlink { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; }
 .sch-glass { overflow-x: auto; }
-.sch-table { background: transparent; }
+.sch-table { background: transparent; font-size: 14px; }
+.sch-table th, .sch-table td { padding-left: 10px; padding-right: 10px; }
 .sch-table td, .sch-table th { white-space: nowrap; vertical-align: middle; }
-.sch-orgcell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.sch-orgcell { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .sch-card { transition: none; } .sch-card:hover { transform: none; } }
