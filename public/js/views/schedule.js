@@ -26,6 +26,7 @@ export async function render(page, ctx) {
     else if (t.id === 'fday') F.day = t.value;
     else if (t.id === 'fcampus') F.campus = t.value;
     else if (t.id === 'fcat') F.cat = t.value;
+    else if (t.name === 'ovday') ovDay = t.value;
     else return;
     draw();
   });
@@ -85,7 +86,8 @@ function paint(page, boot) {
   const asList = viewOf() === 'list';
   const now = Date.now();
   const first = firstStart(all, now);
-  $('#days', page).innerHTML = `<p class="sch-note">${icon('clock', 16)}<span>${tr(
+  $('#days', page).innerHTML = overview(list, shown, now)
+    + `<p class="sch-note">${icon('clock', 16)}<span>${tr(
     'Each time shows how long until that pitch starts. Meeting links open 15 minutes before a pitch starts and stay until it ends; the next pitch’s link is always shown.',
     'เวลาบนแต่ละรายการคือเวลาที่เหลือก่อนเริ่มนำเสนอ ลิงก์ประชุมจะแสดง 15 นาทีก่อนเริ่มและแสดงจนจบการนำเสนอ ส่วนการนำเสนอถัดไปจะแสดงลิงก์เสมอ')}</span></p>`
     + shown.map((d) => {
@@ -113,6 +115,39 @@ function paint(page, boot) {
 }
 
 let tick = 0;
+let ovDay = ''; // the overview's day when no Day filter is set
+
+// Overview (v2.27): one day as a timeline, a column per room (committee), each booking a block at its time, like the
+// pitching site's Booking schedule. Today first when it has bookings; a line marks now.
+const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function overview(list, days, now) {
+  if (!days.length) return '';
+  const today = new Date(now + 7 * 36e5).toISOString().slice(0, 10); // Bangkok date
+  if (!days.includes(ovDay)) ovDay = days.includes(today) ? today : days[0];
+  const day = days.length === 1 ? days[0] : ovDay;
+  const items = list.filter((b) => b.date === day && b.end);
+  if (!items.length) return '';
+  const rooms = [...new Set(items.map((b) => roomOf(b) || '—'))].sort((a, b) => a.localeCompare(b));
+  const lo = Math.floor(Math.min(...items.map((b) => mins(b.start))) / 30) * 30;
+  const hi = Math.ceil(Math.max(...items.map((b) => mins(b.end))) / 30) * 30;
+  const PX = 1.6; // px per minute
+  const y = (m) => Math.round((m - lo) * PX);
+  const ticks = []; for (let m = lo; m <= hi; m += 30) ticks.push(m);
+  const nowM = day === today ? Math.round(((now / 6e4) + 420) % 1440) : -1;
+  const line = nowM >= lo && nowM <= hi ? `<div class="ov-now" style="top:${y(nowM)}px"></div>` : '';
+  const pick = days.length > 1 ? `<div class="seg ov-days" role="radiogroup" aria-label="${esc(tr('Day', 'วัน'))}">${days.map((d) => `<label><input type="radio" name="ovday" value="${esc(d)}" ${d === day ? 'checked' : ''}><span>${esc(dayName(d, false))}</span></label>`).join('')}</div>` : '';
+  return `<section class="sch-ov"><div class="ov-head"><h2>${tr('Overview', 'ภาพรวม')} <span class="muted">· ${esc(dayName(day))}</span></h2>${pick}</div>
+    <div class="sch-glass ov-wrap"><div class="ov-grid" style="--cols:${rooms.length}">
+      <div class="ov-corner"></div>${rooms.map((r) => { const n = items.filter((b) => (roomOf(b) || '—') === r).length;
+        return `<div class="ov-room"><b title="${esc(r)}">${esc(r)}</b><small class="muted">${tr('{n} booked', 'จอง {n}', { n })}</small></div>`; }).join('')}
+      <div class="ov-axis" style="height:${y(hi)}px">${ticks.map((m) => `<span style="top:${y(m)}px">${hhmm(m)}</span>`).join('')}</div>
+      ${rooms.map((r) => `<div class="ov-col" style="height:${y(hi)}px">${ticks.map((m) => `<i style="top:${y(m)}px"></i>`).join('')}${line}
+        ${items.filter((b) => (roomOf(b) || '—') === r).map((b) => `<a class="ov-block${isNow(b, now) ? ' live' : now >= endOf(b) ? ' done' : ''}" href="#/org/${encodeURIComponent(b.ref)}/pitching"
+          style="top:${y(mins(b.start))}px;height:${Math.max(y(mins(b.end)) - y(mins(b.start)) - 2, 18)}px" title="${esc(`${b.start}–${b.end} · ${b.org.en || b.ref} · ${b.ref}`)}">
+          <b>${esc(b.org.en || b.ref)}</b><small>${esc(b.start)}–${esc(b.end)} · ${nProjects(b.n)}</small></a>`).join('')}</div>`).join('')}
+    </div></div></section>`;
+}
 const at = (b, t) => Date.parse(`${b.date}T${String(t || '').padStart(5, '0')}:00+07:00`); // slot times are Bangkok time
 const endOf = (b) => (b.end ? at(b, b.end) : at(b, b.start) + 20 * 60e3);
 const isNow = (b, now) => now >= at(b, b.start) && now < endOf(b);
