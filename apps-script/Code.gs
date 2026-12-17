@@ -74,7 +74,7 @@ const ROWS_SECONDS = 600; // our own tabs (writes through the site change their 
 const STAMP_SECONDS = 30; // how often an outside Sheet's last-updated time is asked from Drive
 // Part of every cached answer's key: a deployment never reads answers cached by another code version (both share the
 // script cache). Change it whenever an answer's shape changes.
-const CODE_VERSION = 'v2.26';
+const CODE_VERSION = 'v2.27';
 const KINDS = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf',
@@ -233,7 +233,7 @@ function boot_(req, user) {
     });
     schedule_().forEach(function (r) {
       const ref = String(r.ref).replace(/-P\d+$/, '');
-      if (orgs[ref] && r.date) orgs[ref].slots.push([r.date, r.start, r.end]);
+      if (orgs[ref] && r.date) orgs[ref].slots.push([r.date, r.start, r.end, r.room, r.link]);
     });
     users_().forEach(function (u) { u.orgs.forEach(function (ref) { org(ref).people.push(u.email); }); });
     return { orgs: orgs, removed: hidden_(s.log), closed: closed_(), texts: texts_(), required: required_(), phases: phases_(), dates: phaseDates_(), link: externalLink_(), rounds: rounds_(), master: masterData_(), showEst: showEst_(), lampang: lampangIn_() };

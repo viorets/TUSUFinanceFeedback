@@ -38,6 +38,7 @@ const VIEWS = {
   dashboard: () => import('./views/dashboard.js'),
   control: () => import('./views/control.js'),
   mine: () => import('./views/mine.js'),
+  schedule: () => import('./views/schedule.js'),
   markup: () => import('./views/markup.js'),
 };
 
@@ -68,6 +69,7 @@ function parse(hash) {
   if (a === 'dashboard') return { view: 'dashboard' };
   if (a === 'control') return { view: 'control' };
   if (a === 'mine') return { view: 'mine' };
+  if (a === 'schedule') return { view: 'schedule' };
   return { view: 'list' };
 }
 
@@ -87,6 +89,7 @@ function shell(route) {
       ${tab('#/dashboard', 'chart', tr('Dashboard', 'แดชบอร์ด'), route.view === 'dashboard')}
       ${tab('#/', 'grid', tr('Organizations', 'องค์กร'), route.view === 'list' || route.view === 'org')}
       ${tab('#/mine', 'user', tr('My projects', 'โครงการของฉัน'), route.view === 'mine')}
+      ${tab('#/schedule', 'clock', tr('Pitch schedule', 'ตารางนำเสนอ'), route.view === 'schedule')}
       ${ctx.adminTab ? tab('#/admin', 'shield', tr('Admin console', 'คอนโซลผู้ดูแล'), route.view === 'admin') : ''}
       ${ctx.control ? tab('#/control', 'sliders', tr('Control', 'ควบคุม'), route.view === 'control') : ''}
       ${ctx.boot?.link ? `<a href="${esc(ctx.boot.link.url)}" target="_blank" rel="noopener">${icon('ext', 18)}<span>${esc(ctx.boot.link.label || tr('Schedule', 'ตารางเวลา'))}</span></a>` : ''}
