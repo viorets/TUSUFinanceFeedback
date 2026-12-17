@@ -131,7 +131,7 @@ function overview(list, days, now) {
   const rooms = [...new Set(items.map((b) => roomOf(b) || '—'))].sort((a, b) => a.localeCompare(b));
   const lo = Math.floor(Math.min(...items.map((b) => mins(b.start))) / 30) * 30;
   const hi = Math.ceil(Math.max(...items.map((b) => mins(b.end))) / 30) * 30;
-  const PX = 1.6; // px per minute
+  const PX = 2.8; // px per minute: a 15-minute booking still shows its name
   const y = (m) => Math.round((m - lo) * PX);
   const ticks = []; for (let m = lo; m <= hi; m += 30) ticks.push(m);
   const nowM = day === today ? Math.round(((now / 6e4) + 420) % 1440) : -1;

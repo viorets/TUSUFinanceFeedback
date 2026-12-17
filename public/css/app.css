@@ -831,7 +831,7 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .ov-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .ov-head h2 { font-size: 18px; margin: 0; }
 .ov-wrap { overflow: auto; max-height: 70vh; }
-.ov-grid { display: grid; grid-template-columns: 56px repeat(var(--cols), minmax(150px, 1fr)); min-width: calc(56px + var(--cols) * 150px); }
+.ov-grid { display: grid; grid-template-columns: 56px repeat(var(--cols), minmax(140px, 1fr)); min-width: calc(56px + var(--cols) * 140px); }
 .ov-corner, .ov-room { position: sticky; top: 0; z-index: 3; background: rgba(255, 255, 255, .85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(0, 99, 113, .12); }
 :root[data-theme="dark"] :is(.ov-corner, .ov-room) { background: rgba(27, 33, 36, .9); }
 .ov-corner { left: 0; z-index: 4; }

@@ -11,6 +11,16 @@ import { statusPill } from './org.js';
 
 export async function render(page, ctx) {
   page.innerHTML = `<h1 class="grad">${tr('My projects', 'โครงการของฉัน')}</h1><p class="muted" id="sum">&nbsp;</p><div id="rows" class="org-list"></div>`;
+  // Test sites only (Firebase preview channels: "<site>--<channel>.web.app"): ?sim=RS-IND-05,TP-OTH-02 shows these
+  // organizations as if I were in charge of them, read-only, to check the page. Does nothing on the live site.
+  const sim = location.hostname.includes('--') && new URLSearchParams(location.search).get('sim');
+  if (sim) {
+    const refs = sim.split(',').map((r) => r.trim().toUpperCase()).filter((r) => /^[A-Z]{2}-[A-Z]{3}-\d{2,}$/.test(r)).slice(0, 10);
+    const orgs = await Promise.all(refs.map(async (ref) => ({ ref, data: await cached('org', { ref }) })));
+    paint(page, ctx, { orgs });
+    $('#sum', page).textContent += ` · ${tr('Simulation (test site only)', 'จำลอง (เฉพาะเว็บทดสอบ)')}`;
+    return;
+  }
   const kept = peek('myProjects');
   if (kept) paint(page, ctx, kept);
   forget('myProjects'); // always ask again: saves on organization pages change it
