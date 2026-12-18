@@ -1,7 +1,8 @@
 // Our own Firebase project (Google sign-in only). Firebase console → Project settings → Your apps → Web app.
 export const firebaseConfig = {
   apiKey: 'AIzaSyCSpl4GTgkYvlSWFIqnkUABioPS-GZZOHE',
-  authDomain: 'tusu-budget-pitching-feedback.firebaseapp.com',
+  // Own host, not firebaseapp.com: iOS Safari partitions storage across sites and sign-in loses its state.
+  authDomain: location.hostname.endsWith('.web.app') ? location.hostname : 'tusu-budget-pitching-feedback.firebaseapp.com',
   projectId: 'tusu-budget-pitching-feedback',
   appId: '1:905415164744:web:9b62ab5f93481fe6c8a97d',
 };
