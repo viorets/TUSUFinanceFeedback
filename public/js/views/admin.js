@@ -103,6 +103,8 @@ function draw(page, ctx, d) {
       <div class="row"><span class="grow">${tr('Format', 'รูปแบบไฟล์')}</span>
         <div class="seg" role="radiogroup"><label><input type="radio" name="exfmt" value="xlsx" checked><span>Excel</span></label><label><input type="radio" name="exfmt" value="csv"><span>CSV</span></label></div></div>
       <div class="table-actions"><span class="grow muted small">${tr('Nothing downloads until you press Save.', 'จะดาวน์โหลดเมื่อกดบันทึกเท่านั้น')}</span><button class="btn primary" id="saveExport">${icon('download', 16)}${tr('Save', 'บันทึก')}</button></div>
+      <div class="row"><span class="grow">${tr('Feedback only', 'เฉพาะข้อเสนอแนะ')}<small class="muted block">${tr('Excel, one sheet: one row per project with its organization, budget and the feedback of each phase ticked above. No contacts or emails.', 'Excel ชีตเดียว: หนึ่งแถวต่อโครงการ พร้อมองค์กร งบประมาณ และข้อเสนอแนะของแต่ละช่วงที่เลือกด้านบน ไม่มีข้อมูลติดต่อหรืออีเมล')}</small></span>
+        <button class="btn" id="saveFeedback">${icon('download', 16)}${tr('Export feedback (Excel)', 'ส่งออกข้อเสนอแนะ (Excel)')}</button></div>
       <div class="row"><span class="grow">${tr('Data for mailing', 'ข้อมูลสำหรับส่งอีเมล')}<small class="muted block">${tr('Excel: Organizations (emails, budgets, category and campus benchmarks, shares) and Projects (contacts, dates, budgets, Committee feedback, links)', 'Excel: ชีตองค์กร (อีเมล งบประมาณ ค่าเฉลี่ยหมวดหมู่และศูนย์ สัดส่วน) และชีตโครงการ (ผู้ติดต่อ วันที่ งบประมาณ ความเห็นคณะกรรมการ ลิงก์)')}</small></span>
         <button class="btn" id="saveMail">${icon('download', 16)}${tr('Export data for mailing', 'ส่งออกข้อมูลสำหรับส่งอีเมล')}</button></div></div>
     <p class="foot">${tr('Admins only. Excel: one sheet for organizations, one for projects, one per included phase and one for emails. CSV: one row per project with every included column, plus a second file of emails. Organizations hidden from the list are left out. The file holds phone numbers and emails: every export is logged.', 'เฉพาะผู้ดูแล Excel: ชีตองค์กร ชีตโครงการ หนึ่งชีตต่อช่วงที่เลือก และชีตอีเมล CSV: หนึ่งแถวต่อโครงการ พร้อมทุกคอลัมน์ที่เลือก และไฟล์อีเมลอีกหนึ่งไฟล์ ไม่รวมองค์กรที่ซ่อนจากรายชื่อ ไฟล์มีเบอร์โทรและอีเมล ทุกการส่งออกจะถูกบันทึก')}</p>`;
@@ -338,6 +340,21 @@ function draw(page, ctx, d) {
       await errorBox(err.message, tr('Couldn’t export', 'ส่งออกไม่สำเร็จ'));
     }
     e.target.disabled = false;
+  };
+
+  // Feedback-only Excel: same server export (logged), trimmed on the page to the feedback columns.
+  if (admin) $('#saveFeedback', page).onclick = async (e) => {
+    const want = Object.fromEntries(PHASE_SHEETS.map(([k]) => [k, $(`[data-ex="${k}"]`, page).checked]));
+    if (!Object.values(want).some(Boolean)) return toast(tr('Tick at least one phase above.', 'เลือกอย่างน้อยหนึ่งช่วงด้านบน'), 'bad');
+    const btn = e.target.closest('button');
+    btn.disabled = true;
+    try {
+      await busy(PREPARING(), async () => saveFeedbackXlsx(await call('exportData', { phases: want, format: 'xlsx', ...exOpts() })));
+      toast(tr('Export saved', 'บันทึกไฟล์ส่งออกแล้ว'));
+    } catch (err) {
+      await errorBox(err.message, tr('Couldn’t export', 'ส่งออกไม่สำเร็จ'));
+    }
+    btn.disabled = false;
   };
 
   // Export data for mailing (v2.9, Admins only, logged): the fields of the budget allocation email.
@@ -641,6 +658,23 @@ async function saveXlsx(d) {
 }
 
 // Mailing file (v2.9): Organizations and Projects sheets, money and percentages as numbers for a mail-merge template.
+// One row per project: who and how much, then each included phase's feedback (no contacts, no edit stamps).
+async function saveFeedbackXlsx(d) {
+  const X = await loadXlsx();
+  const orgs = Object.fromEntries(d.orgs.map((o) => [o['Org Ref'], o]));
+  const phase = PHASE_SHEETS.filter(([k]) => d[k]).map(([k, label]) => [label, Object.fromEntries(d[k].map((r) => [r['Project Ref'], r]))]);
+  const rows = d.projects.map((p) => {
+    const o = orgs[p['Org Ref']] || {};
+    const row = { 'Org Ref': p['Org Ref'], Organization: o.Organization || '', Campus: o.Campus || '', Category: o.Category || '',
+      'Project Ref': p['Project Ref'], 'Project No': p['Project No'], 'Project Name': p['Project Name'], 'Requested Budget': p.Budget };
+    phase.forEach(([label, by]) => Object.entries(by[p['Project Ref']] || {}).forEach(([k, v]) => { if (k !== 'Project Ref' && !/^(Updated|Finished) (At|By)$/.test(k)) row[`${label}: ${k}`] = v; }));
+    return row;
+  });
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, linked(X, rows.length ? rows : [{ 'Project Ref': '' }]), 'Feedback');
+  const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+  download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `pitch-feedback-only-${stamp()}.xlsx`);
+}
 async function saveMailXlsx(d) {
   const X = await loadXlsx();
   const wb = X.utils.book_new();
