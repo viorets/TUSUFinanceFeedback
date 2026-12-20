@@ -1307,7 +1307,7 @@ function exportData_(req, user) {
   const s = subs_();
   const gone = budgetGone_(s, req.lampang);
   const parts = ['organizations', 'projects'].concat(['prepitch', 'pitching', 'resubmit', 'emails'].filter(function (k) { return want[k]; }));
-  const fmt = req.format === 'csv' ? 'CSV' : 'Excel';
+  const fmt = req.format === 'csv' ? 'CSV' : req.format === 'feedback' ? 'Feedback' : 'Excel'; // Feedback: the page keeps no contacts
   tab_('Export_Log').appendRow([new Date(), user.email, parts.join(', '), fmt]);
   const keep = function (ref) { return gone.indexOf(ref) < 0; };
   const shut = closed_();

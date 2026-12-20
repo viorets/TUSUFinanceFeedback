@@ -349,7 +349,7 @@ function draw(page, ctx, d) {
     const btn = e.target.closest('button');
     btn.disabled = true;
     try {
-      await busy(PREPARING(), async () => saveFeedbackXlsx(await call('exportData', { phases: want, format: 'xlsx', ...exOpts() })));
+      await busy(PREPARING(), async () => saveFeedbackXlsx(await call('exportData', { phases: want, format: 'feedback', ...exOpts() })));
       toast(tr('Export saved', 'บันทึกไฟล์ส่งออกแล้ว'));
     } catch (err) {
       await errorBox(err.message, tr('Couldn’t export', 'ส่งออกไม่สำเร็จ'));
@@ -657,24 +657,17 @@ async function saveXlsx(d) {
   download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `pitch-feedback-${stamp()}.xlsx`);
 }
 
-// Mailing file (v2.9): Organizations and Projects sheets, money and percentages as numbers for a mail-merge template.
 // One row per project: who and how much, then each included phase's feedback (no contacts, no edit stamps).
+const FEEDBACK_COLS = ['Org Ref', 'Organization', 'Campus', 'Category', 'Project Ref', 'Project No', 'Project Name', 'Budget'];
 async function saveFeedbackXlsx(d) {
   const X = await loadXlsx();
-  const orgs = Object.fromEntries(d.orgs.map((o) => [o['Org Ref'], o]));
-  const phase = PHASE_SHEETS.filter(([k]) => d[k]).map(([k, label]) => [label, Object.fromEntries(d[k].map((r) => [r['Project Ref'], r]))]);
-  const rows = d.projects.map((p) => {
-    const o = orgs[p['Org Ref']] || {};
-    const row = { 'Org Ref': p['Org Ref'], Organization: o.Organization || '', Campus: o.Campus || '', Category: o.Category || '',
-      'Project Ref': p['Project Ref'], 'Project No': p['Project No'], 'Project Name': p['Project Name'], 'Requested Budget': p.Budget };
-    phase.forEach(([label, by]) => Object.entries(by[p['Project Ref']] || {}).forEach(([k, v]) => { if (k !== 'Project Ref' && !/^(Updated|Finished) (At|By)$/.test(k)) row[`${label}: ${k}`] = v; }));
-    return row;
-  });
+  const rows = flatRows(d).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => FEEDBACK_COLS.includes(k) || (PHASE_SHEETS.some(([, l]) => k.startsWith(`${l}: `)) && !/: (Updated|Finished) (At|By)$/.test(k)))));
   const wb = X.utils.book_new();
   X.utils.book_append_sheet(wb, linked(X, rows.length ? rows : [{ 'Project Ref': '' }]), 'Feedback');
   const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
   download(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `pitch-feedback-only-${stamp()}.xlsx`);
 }
+// Mailing file (v2.9): Organizations and Projects sheets, money and percentages as numbers for a mail-merge template.
 async function saveMailXlsx(d) {
   const X = await loadXlsx();
   const wb = X.utils.book_new();
