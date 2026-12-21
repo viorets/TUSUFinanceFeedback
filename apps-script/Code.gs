@@ -1382,7 +1382,7 @@ function exportData_(req, user) {
 // Update" email. Organizations: emails, budget requested / approved and the change, the category and campus
 // benchmarks (active organizations = those with at least one final approved budget; average = total approved ÷
 // active), the four shares (%, 2 decimals) and the links. Projects: contacts, dates (dd/mm/yyyy, Buddhist year),
-// budgets, Committee feedback (= the Pitching summary) and file links. Approved = the Pitching final approved budget.
+// budgets and Committee feedback (= the Pitching summary). Approved = the Pitching final approved budget.
 function mailData_(req, user) {
   need_(user, 'Admin');
   tab_('Export_Log').appendRow([new Date(), user.email, 'mailing', 'Mailing']);
@@ -1443,9 +1443,8 @@ function mailData_(req, user) {
       'Primary contact': o['Submitted By'] || '', 'Primary position': o['Submitter Position'] || '', 'Primary phone': String(o['Telegram Phone'] || ''),
       'Emergency contact': o['Emergency Contact'] || '', 'Emergency position': o['Emergency Position'] || '', 'Emergency phone': String(o['Emergency Phone'] || ''),
       'Requested budget': num_(p['Budget']), 'Approved budget': num_(r['Final Approved Budget']),
-    }, noteCols_(merge, 'Committee feedback', String(r['Summary'] || ''), String(r['Discretion Adjustment'] || ''), 'Committee feedback – '),
-    { 'Proposal PDF': p['Proposal .pdf'] || '', 'Proposal DOCX': p['Proposal .docx'] || '' },
-    docs ? { 'Feedback DOCX': notedLink_(r, 'word'), 'Feedback PDF': notedLink_(r, 'pdf') } : {}); // v2.15: one of each, or ''
+    }, noteCols_(merge, 'Committee feedback', String(r['Summary'] || ''), String(r['Discretion Adjustment'] || ''), 'Committee feedback – '));
+    // 21 Dec 2026: no project Word/PDF (proposal or noted feedback) in the mailing file; the Correct Excel link stays.
   });
   return { orgs: outOrgs, projects: outProjects };
 }

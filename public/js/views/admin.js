@@ -105,7 +105,7 @@ function draw(page, ctx, d) {
       <div class="table-actions"><span class="grow muted small">${tr('Nothing downloads until you press Save.', 'จะดาวน์โหลดเมื่อกดบันทึกเท่านั้น')}</span><button class="btn primary" id="saveExport">${icon('download', 16)}${tr('Save', 'บันทึก')}</button></div>
       <div class="row"><span class="grow">${tr('Feedback only', 'เฉพาะข้อเสนอแนะ')}<small class="muted block">${tr('Excel, one sheet: one row per project with its organization, budget and the feedback of each phase ticked above. No contacts or emails.', 'Excel ชีตเดียว: หนึ่งแถวต่อโครงการ พร้อมองค์กร งบประมาณ และข้อเสนอแนะของแต่ละช่วงที่เลือกด้านบน ไม่มีข้อมูลติดต่อหรืออีเมล')}</small></span>
         <button class="btn" id="saveFeedback">${icon('download', 16)}${tr('Export feedback (Excel)', 'ส่งออกข้อเสนอแนะ (Excel)')}</button></div>
-      <div class="row"><span class="grow">${tr('Data for mailing', 'ข้อมูลสำหรับส่งอีเมล')}<small class="muted block">${tr('Excel: Organizations (emails, budgets, category and campus benchmarks, shares) and Projects (contacts, dates, budgets, Committee feedback, links)', 'Excel: ชีตองค์กร (อีเมล งบประมาณ ค่าเฉลี่ยหมวดหมู่และศูนย์ สัดส่วน) และชีตโครงการ (ผู้ติดต่อ วันที่ งบประมาณ ความเห็นคณะกรรมการ ลิงก์)')}</small></span>
+      <div class="row"><span class="grow">${tr('Data for mailing', 'ข้อมูลสำหรับส่งอีเมล')}<small class="muted block">${tr('Excel: Organizations (emails, budgets, category and campus benchmarks, shares, Correct Excel link) and Projects (contacts, dates, budgets, Committee feedback). No project Word/PDF.', 'Excel: ชีตองค์กร (อีเมล งบประมาณ ค่าเฉลี่ยหมวดหมู่และศูนย์ สัดส่วน ลิงก์ไฟล์ Excel ฉบับแก้ไข) และชีตโครงการ (ผู้ติดต่อ วันที่ งบประมาณ ความเห็นคณะกรรมการ) ไม่มีไฟล์ Word/PDF ของโครงการ')}</small></span>
         <button class="btn" id="saveMail">${icon('download', 16)}${tr('Export data for mailing', 'ส่งออกข้อมูลสำหรับส่งอีเมล')}</button></div></div>
     <p class="foot">${tr('Admins only. Excel: one sheet for organizations, one for projects, one per included phase and one for emails. CSV: one row per project with every included column, plus a second file of emails. Organizations hidden from the list are left out. The file holds phone numbers and emails: every export is logged.', 'เฉพาะผู้ดูแล Excel: ชีตองค์กร ชีตโครงการ หนึ่งชีตต่อช่วงที่เลือก และชีตอีเมล CSV: หนึ่งแถวต่อโครงการ พร้อมทุกคอลัมน์ที่เลือก และไฟล์อีเมลอีกหนึ่งไฟล์ ไม่รวมองค์กรที่ซ่อนจากรายชื่อ ไฟล์มีเบอร์โทรและอีเมล ทุกการส่งออกจะถูกบันทึก')}</p>`;
 
@@ -661,7 +661,7 @@ async function saveXlsx(d) {
 const FEEDBACK_COLS = ['Org Ref', 'Organization', 'Campus', 'Category', 'Project Ref', 'Project No', 'Project Name', 'Budget'];
 async function saveFeedbackXlsx(d) {
   const X = await loadXlsx();
-  const rows = flatRows(d).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => FEEDBACK_COLS.includes(k) || (PHASE_SHEETS.some(([, l]) => k.startsWith(`${l}: `)) && !/: (Updated|Finished) (At|By)$/.test(k)))));
+  const rows = flatRows(d).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => FEEDBACK_COLS.includes(k) || (PHASE_SHEETS.some(([, l]) => k.startsWith(`${l}: `)) && !/: (Updated|Finished) (At|By)$|: Noted (DOCX|PDF)$/.test(k)))));
   const wb = X.utils.book_new();
   X.utils.book_append_sheet(wb, linked(X, rows.length ? rows : [{ 'Project Ref': '' }]), 'Feedback');
   const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
