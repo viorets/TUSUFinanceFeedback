@@ -99,7 +99,7 @@ function draw(page, ctx, d) {
       <label class="row phase-row"><span class="grow">${tr('Merge 1. and 2. into one cell', 'รวมข้อ 1. และ 2. ไว้ในช่องเดียว')}<small class="muted block">${tr('Notes, Summary and Feedback have two sections: 1. Regulations Related, 2. Discretion Adjustment. Off: one column each.', 'บันทึก สรุป และข้อเสนอแนะมีสองส่วน: 1. ระเบียบที่เกี่ยวข้อง 2. ปรับตามดุลยพินิจ ถ้าไม่เลือก จะแยกเป็นสองคอลัมน์')}</small></span><input type="checkbox" id="exMerge" checked></label>
       <div class="row"><label class="grow" for="exGap">${tr('Blank lines between 1. and 2.', 'จำนวนบรรทัดว่างระหว่างข้อ 1. และ 2.')}</label><input type="number" id="exGap" min="0" max="10" step="1" value="1" inputmode="numeric" style="width:5rem"></div>
       <label class="row phase-row"><span class="grow">${tr('Include documents', 'รวมเอกสาร')}<small class="muted block">${tr('File links: Pre-pitch feedback files and Documents, Pitching Noted documents and Correct Excel file.', 'ลิงก์ไฟล์: ไฟล์ข้อเสนอแนะและเอกสารของ Pre-pitch, เอกสารบันทึกและไฟล์ Excel ฉบับแก้ไขของ Pitching')}</small></span><input type="checkbox" id="exDocs"></label>
-      <label class="row phase-row"><span class="grow">${tr('Include Lampang organizations', 'รวมองค์กรศูนย์ลำปาง')}<small class="muted block">${tr('Both exports (data and mailing). Starts as the Lampang budget switch below.', 'ใช้กับทั้งสองไฟล์ (ข้อมูลและส่งอีเมล) ค่าเริ่มต้นตามสวิตช์งบประมาณศูนย์ลำปางด้านล่าง')}</small></span><input type="checkbox" id="exLp" ${ctx.boot?.lampang === false ? '' : 'checked'}></label>
+      <label class="row phase-row"><span class="grow">${tr('Include Lampang organizations', 'รวมองค์กรศูนย์ลำปาง')}<small class="muted block">${tr('Both exports (data and mailing). On by default.', 'ใช้กับทั้งสองไฟล์ (ข้อมูลและส่งอีเมล) เลือกไว้เป็นค่าเริ่มต้น')}</small></span><input type="checkbox" id="exLp" checked></label>
       <div class="row"><span class="grow">${tr('Format', 'รูปแบบไฟล์')}</span>
         <div class="seg" role="radiogroup"><label><input type="radio" name="exfmt" value="xlsx" checked><span>Excel</span></label><label><input type="radio" name="exfmt" value="csv"><span>CSV</span></label></div></div>
       <div class="table-actions"><span class="grow muted small">${tr('Nothing downloads until you press Save.', 'จะดาวน์โหลดเมื่อกดบันทึกเท่านั้น')}</span><button class="btn primary" id="saveExport">${icon('download', 16)}${tr('Save', 'บันทึก')}</button></div>
@@ -145,7 +145,7 @@ function draw(page, ctx, d) {
 
   const lampangPart = `${title('chart', tr('Lampang budget', 'งบประมาณศูนย์ลำปาง'))}
     <div class="group"><label class="row phase-row"><span class="grow">${tr('Include Lampang\'s budget (all phases)', 'รวมงบประมาณศูนย์ลำปาง (ทุกช่วง)')}</span><input type="checkbox" id="lampang" ${ctx.boot?.lampang === false ? '' : 'checked'}></label></div>
-    <p class="foot">${tr('Off: Lampang organizations are left out of the Dashboard, the Organizations list totals and the exports. Saved as soon as it is switched. Admins and Chiefs can change it.', 'ถ้าปิด: ไม่รวมองค์กรศูนย์ลำปางในแดชบอร์ด ยอดรวมในหน้าองค์กร และไฟล์ส่งออก บันทึกทันทีเมื่อสลับ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
+    <p class="foot">${tr('Off: Lampang organizations are left out of the Dashboard, the Organizations list totals (exports have their own Include Lampang tick). Saved as soon as it is switched. Admins and Chiefs can change it.', 'ถ้าปิด: ไม่รวมองค์กรศูนย์ลำปางในแดชบอร์ด และยอดรวมในหน้าองค์กร (ไฟล์ส่งออกเลือกได้เองที่ช่อง รวมองค์กรศูนย์ลำปาง) บันทึกทันทีเมื่อสลับ ผู้ดูแลและหัวหน้าแก้ไขได้')}</p>`;
   const allocPart = `${title('chart', tr('Allocated budget', 'กรอบงบประมาณ'))}
     <div class="group alloc"><span class="muted">฿</span><input type="text" inputmode="decimal" id="alloc" value="${esc(moneyBox(d.allocated))}" placeholder="0.00" aria-label="${esc(tr('Allocated budget', 'กรอบงบประมาณ'))}">
       <span class="muted">${tr('Lampang', 'ลำปาง')} ฿</span><input type="text" inputmode="decimal" id="allocLp" value="${esc(moneyBox(d.allocatedLp))}" placeholder="0.00" aria-label="${esc(tr('Lampang allocated budget', 'กรอบงบประมาณศูนย์ลำปาง'))}">
@@ -379,7 +379,6 @@ function draw(page, ctx, d) {
     try {
       const out = await saving(() => call('saveLampang', { on }));
       if (ctx.boot) { ctx.boot.lampang = out.lampang; remember('boot', {}, ctx.boot); }
-      const ex = $('#exLp', page); if (ex) ex.checked = out.lampang; // the export choice starts as the switch
       forget('boot'); forget('dashboard');
       toast(out.lampang ? tr('Lampang\'s budget included', 'รวมงบประมาณศูนย์ลำปางแล้ว') : tr('Lampang\'s budget left out', 'ไม่รวมงบประมาณศูนย์ลำปางแล้ว'));
     } catch (err) {
