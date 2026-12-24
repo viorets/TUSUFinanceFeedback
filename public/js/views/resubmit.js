@@ -41,6 +41,15 @@ export function render(el, d, ctx) {
     return key === 'xl' ? `${btn}<dl class="kv pre-peek">${orgPitchRows(d.orgPitch || {})}</dl>`
       : `${btn}<div class="fb pre-peek"><h4>${tr('Pitching data', 'ข้อมูลการนำเสนอ')}</h4><dl class="kv">${pitchRows(d.pitch?.[key] || {}, ctx.nameOf)}</dl></div>`;
   };
+  // The Decision field of a card, or of the Excel box (ref = the org code).
+  const decisionField = (ref) => {
+    const s = d.resub[ref];
+    return `<div class="fb"><div class="field"><label>${tr('Decision', 'ผลการพิจารณา')}${star(d, 'resub.decision')}</label>
+        <div><div class="seg" role="radiogroup">${CHOICES.map(([v, label]) => `<label><input type="radio" name="rs-${esc(ref)}" value="${v}" ${s?.decision === v ? 'checked' : ''} ${ctx.canEdit ? '' : 'disabled'}><span>${esc(label())}</span></label>`).join('')}</div>
+        <p class="muted small" data-saved>${saved(s)}</p>
+        ${s?.decision === 'Not Approved' && ctx.canEdit ? `<button class="btn plain" data-fb>${tr('Edit feedback', 'แก้ไขข้อเสนอแนะ')}</button>` : ''}</div></div></div>`;
+  };
+  const orgRef = d.projects[0]?.ref.replace(/-P\d+$/, '') || '';
   const closed = d.closed;
   // Projects not Approved yet (Not Approved or no decision): each one blocks closing.
   const notApproved = () => d.projects.filter((p) => d.resub[p.ref]?.decision !== 'Approved').length;
@@ -52,11 +61,11 @@ export function render(el, d, ctx) {
       ${ctx.canCase ? `<button class="btn ${closed ? '' : 'danger'}" data-case ${n ? 'disabled' : ''}>${icon('lock', 16)}${closed ? tr('Open case', 'เปิดเคส') : tr('Close case', 'ปิดเคส')}</button>` : ''}`;
   };
   el.innerHTML = `<div class="group casebar" data-casebar>${caseBar()}</div><div data-progress></div><div class="notice blue">${icon(d.resubmitted ? 'check' : 'alert', 18)}<span>${esc(resubHead(d))}</span></div>
-    <section class="group xl-box"><div class="fb"><h4>${tr('Organization Excel', 'ไฟล์ Excel ขององค์กร')}</h4>
+    <section class="group xl-box" data-ref="${esc(orgRef)}"><div class="fb"><h4>${tr('Organization Excel', 'ไฟล์ Excel ขององค์กร')}</h4>
       <div class="dl-row src-row"><span class="muted small">${tr('Re-submitted form', 'แบบฟอร์มที่ส่งแก้ไข')}</span>${d.resubmitted?.budgetForm ? dlBtn(d.resubmitted.budgetForm, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ')) : `<span class="muted">${esc(NO_DATA())}</span>`}</div>
-      <div data-pitch-peek="xl">${pitchPeek('xl')}</div></div></section>
+      <div data-pitch-peek="xl">${pitchPeek('xl')}</div></div>
+      ${d.resubmitted ? decisionField(orgRef) : ''}</section>
     ${d.projects.map((p) => {
-    const s = d.resub[p.ref];
     const r = d.resubmitted?.projects?.[p.ref];
     const [, , proposed, approved, pdf, docx] = RESUB_FIELDS();
     const top = r ? cardTop({ ...r, ref: p.ref }, [[proposed, r.budget], [approved, d.pitch?.[p.ref]?.finalBudget]], dlBtn(r.pdf, pdf) + dlBtn(r.docx, docx))
@@ -65,10 +74,7 @@ export function render(el, d, ctx) {
     return `<section class="group pcard" data-ref="${esc(p.ref)}">
       ${top}
       <div data-pitch-peek="${esc(p.ref)}">${pitchPeek(p.ref)}</div>
-      <div class="fb"><div class="field"><label>${tr('Decision', 'ผลการพิจารณา')}${star(d, 'resub.decision')}</label>
-        <div><div class="seg" role="radiogroup">${CHOICES.map(([v, label]) => `<label><input type="radio" name="rs-${esc(p.ref)}" value="${v}" ${s?.decision === v ? 'checked' : ''} ${ctx.canEdit ? '' : 'disabled'}><span>${esc(label())}</span></label>`).join('')}</div>
-        <p class="muted small" data-saved>${saved(s)}</p>
-        ${s?.decision === 'Not Approved' && ctx.canEdit ? `<button class="btn plain" data-fb>${tr('Edit feedback', 'แก้ไขข้อเสนอแนะ')}</button>` : ''}</div></div></div>
+      ${decisionField(p.ref)}
     </section>`;
   }).join('')}`;
   progress(el, d, 'resubmit');
@@ -139,24 +145,24 @@ export function render(el, d, ctx) {
     const box = e.target.closest('[data-ref]');
     if (!box || e.target.type !== 'radio') return;
     if (e.target.value !== 'Not Approved') { await decide(box, e.target.value, null); return; }
-    const fb = await askFeedback(d.resub[box.dataset.ref]);
+    const fb = await askFeedback(d.resub[box.dataset.ref], box.classList.contains('xl-box'));
     if (fb) await decide(box, 'Not Approved', fb);
     else [...box.querySelectorAll('input[type=radio]')].forEach((r) => { r.checked = r.value === d.resub[box.dataset.ref]?.decision; });
   };
   el.addEventListener('click', async (e) => {
     const box = e.target.closest('[data-fb]')?.closest('[data-ref]');
     if (!box) return;
-    const fb = await askFeedback(d.resub[box.dataset.ref]);
+    const fb = await askFeedback(d.resub[box.dataset.ref], box.classList.contains('xl-box'));
     if (fb) await decide(box, 'Not Approved', fb);
   });
 }
 
 // Feedback for a Not Approved project (v2.10): required; v2.22: two sections, either one is enough.
 // Resolves { feedback, disc }, or null when cancelled.
-async function askFeedback(prev) {
+async function askFeedback(prev, xl = false) {
   const text = { feedback: prev?.feedback || '', disc: prev?.disc || '' };
   for (;;) {
-    const p = dialog(tr('Why is this project Not Approved?', 'เหตุผลที่ไม่อนุมัติโครงการนี้'),
+    const p = dialog(xl ? tr('Why is this Excel Not Approved?', 'เหตุผลที่ไม่อนุมัติไฟล์ Excel นี้') : tr('Why is this project Not Approved?', 'เหตุผลที่ไม่อนุมัติโครงการนี้'),
       `<div class="field"><label>${esc(tr('Feedback', 'ข้อเสนอแนะ'))}</label><div data-nap>${noteSections(['feedback', 'disc'], [text.feedback, text.disc], 2000)}</div></div>`,
       [{ v: false, label: tr('Cancel', 'ยกเลิก') }, { v: true, label: tr('Save', 'บันทึก'), cls: 'primary' }], { none: false });
     const box = document.querySelector('[data-nap]');

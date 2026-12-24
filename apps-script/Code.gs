@@ -274,7 +274,7 @@ function org_(req, user) {
     const pitch = {};
     tabRows_('Pitching').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) pitch[r['Project Ref']] = pitchOut_(r); });
     const resub = {};
-    tabRows_('Resubmission').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0) resub[r['Project Ref']] = resubOut_(r); });
+    tabRows_('Resubmission').forEach(function (r) { if (refs.indexOf(r['Project Ref']) >= 0 || r['Project Ref'] === ref) resub[r['Project Ref']] = resubOut_(r); }); // ref: the Excel decision
     const slots = {};
     schedule_().forEach(function (r) { slotRefs_(r, refs).forEach(function (p) { slots[p] = r; }); });
     // Re-submitted data (v2.13): the organization's latest Re-Submission round and its projects, by Project Ref.
@@ -753,7 +753,8 @@ function setOrgPreFinished_(req, user) {
 // Re-submission decision for one project: 'Approved', 'Not Approved' or '' (cleared).
 function saveResubmit_(req, user) {
   need_(user, 'Staff');
-  const p = project_(req.ref);
+  // The organization's re-submitted Excel has its own decision: a row keyed by the org code.
+  const p = ORG_REF.test(String(req.ref || '')) ? { ref: org__(req.ref).org, org: String(req.ref), name: 'Excel' } : project_(req.ref);
   open_(p.org);
   phaseOn_('resubmit');
   const decision = String(req.decision || '');
