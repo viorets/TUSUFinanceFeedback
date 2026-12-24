@@ -282,6 +282,7 @@ function org_(req, user) {
       .sort(function (a, b) { return orgKey_(a) < orgKey_(b) ? 1 : -1; })[0];
     const resubmitted = ro ? {
       round: roundOf_(ro), version: ro['Version'], at: iso_(ro['Submitted At']), total: num_(ro['Total Proposed Budget']), projects: {},
+      budgetForm: String(ro['Budget Proposal Form (.xlsx)'] || ''), // the round's re-submitted Excel
     } : null;
     if (ro) s.resubProjects.forEach(function (p) {
       if (orgKey_(p) !== orgKey_(ro)) return;

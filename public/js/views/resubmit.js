@@ -8,7 +8,11 @@
 import { tr } from '../i18n.js';
 import { $, esc, icon, toast, dateTimeFmt, confirmBox, dialog, saving, errorBox } from '../ui.js';
 import { call, save as send, forget } from '../api.js';
-import { progress, projNo, star, cardTop, dlBtn, noteSections, SEC1, SEC2 } from '../project.js';
+import { progress, projNo, star, cardTop, dlBtn, noteSections, SEC1, SEC2, pitchRows, orgPitchRows } from '../project.js';
+
+// "Show Pitching data": the Correct Excel box and each card show the Pitching tab's saved data, read only.
+// Open ones stay open while this page is open (as "Show Pre-pitch data" on Pitching).
+const openPitch = new Set();
 
 const CHOICES = [['Approved', () => tr('Approved', 'อนุมัติ')], ['Not Approved', () => tr('Not Approved', 'ไม่อนุมัติ')]];
 export const NO_DATA = () => tr('No data submitted yet', 'ยังไม่มีข้อมูลที่ส่งเข้ามา');
@@ -29,6 +33,14 @@ export function render(el, d, ctx) {
   const fbPart = (label, t) => (t ? `<span class="fb-note"><b>${tr('Feedback', 'ข้อเสนอแนะ')} · ${esc(label)}:</b> ${esc(t).replace(/\n/g, '<br>')}</span><br>` : '');
   const fbLine = (s) => (s?.decision === 'Not Approved' ? fbPart(SEC1(), s.feedback) + fbPart(SEC2(), s.disc) : '');
   const saved = (s) => fbLine(s) + (s?.pending ? `<span class="pill orange">${tr('Pending', 'รอส่ง')}</span> ${tr('Kept on this device; it is sent when the server can be reached', 'เก็บไว้ในเครื่องนี้ จะส่งเมื่อติดต่อเซิร์ฟเวอร์ได้')}` : s?.at ? tr('Saved {when} by {who}', 'บันทึก {when} โดย {who}', { when: dateTimeFmt(s.at), who: esc(ctx.nameOf(s.by)) }) : tr('No decision yet', 'ยังไม่ได้ตัดสิน'));
+  const pitchPeek = (key) => {
+    const open = openPitch.has(key);
+    const btn = `<button type="button" class="btn plain pre-toggle" data-pitch-toggle="${esc(key)}" aria-expanded="${open}">${icon('down', 14)}${open
+      ? tr('Hide Pitching data', 'ซ่อนข้อมูลการนำเสนอ') : tr('Show Pitching data', 'แสดงข้อมูลการนำเสนอ')}</button>`;
+    if (!open) return btn;
+    return key === 'xl' ? `${btn}<dl class="kv pre-peek">${orgPitchRows(d.orgPitch || {})}</dl>`
+      : `${btn}<div class="fb pre-peek"><h4>${tr('Pitching data', 'ข้อมูลการนำเสนอ')}</h4><dl class="kv">${pitchRows(d.pitch?.[key] || {}, ctx.nameOf)}</dl></div>`;
+  };
   const closed = d.closed;
   // Projects not Approved yet (Not Approved or no decision): each one blocks closing.
   const notApproved = () => d.projects.filter((p) => d.resub[p.ref]?.decision !== 'Approved').length;
@@ -40,6 +52,9 @@ export function render(el, d, ctx) {
       ${ctx.canCase ? `<button class="btn ${closed ? '' : 'danger'}" data-case ${n ? 'disabled' : ''}>${icon('lock', 16)}${closed ? tr('Open case', 'เปิดเคส') : tr('Close case', 'ปิดเคส')}</button>` : ''}`;
   };
   el.innerHTML = `<div class="group casebar" data-casebar>${caseBar()}</div><div data-progress></div><div class="notice blue">${icon(d.resubmitted ? 'check' : 'alert', 18)}<span>${esc(resubHead(d))}</span></div>
+    <section class="group xl-box"><div class="fb"><h4>${tr('Organization Excel', 'ไฟล์ Excel ขององค์กร')}</h4>
+      <div class="dl-row src-row"><span class="muted small">${tr('Re-submitted form', 'แบบฟอร์มที่ส่งแก้ไข')}</span>${d.resubmitted?.budgetForm ? dlBtn(d.resubmitted.budgetForm, tr('Budget proposal form', 'แบบฟอร์มงบประมาณ')) : `<span class="muted">${esc(NO_DATA())}</span>`}</div>
+      <div data-pitch-peek="xl">${pitchPeek('xl')}</div></div></section>
     ${d.projects.map((p) => {
     const s = d.resub[p.ref];
     const r = d.resubmitted?.projects?.[p.ref];
@@ -49,6 +64,7 @@ export function render(el, d, ctx) {
       <div class="pcard-body"><dl class="kv nodata">${RESUB_FIELDS().map((k) => `<dt>${esc(k)}</dt><dd class="muted">${esc(NO_DATA())}</dd>`).join('')}</dl></div>`;
     return `<section class="group pcard" data-ref="${esc(p.ref)}">
       ${top}
+      <div data-pitch-peek="${esc(p.ref)}">${pitchPeek(p.ref)}</div>
       <div class="fb"><div class="field"><label>${tr('Decision', 'ผลการพิจารณา')}${star(d, 'resub.decision')}</label>
         <div><div class="seg" role="radiogroup">${CHOICES.map(([v, label]) => `<label><input type="radio" name="rs-${esc(p.ref)}" value="${v}" ${s?.decision === v ? 'checked' : ''} ${ctx.canEdit ? '' : 'disabled'}><span>${esc(label())}</span></label>`).join('')}</div>
         <p class="muted small" data-saved>${saved(s)}</p>
@@ -58,6 +74,13 @@ export function render(el, d, ctx) {
   progress(el, d, 'resubmit');
   // Close / open the case: confirm, save, then the whole organization page repaints locked or unlocked.
   el.onclick = async (e) => {
+    const t = e.target.closest('[data-pitch-toggle]');
+    if (t) {
+      const key = t.dataset.pitchToggle;
+      if (openPitch.has(key)) openPitch.delete(key); else openPitch.add(key);
+      t.parentElement.innerHTML = pitchPeek(key);
+      return;
+    }
     const b = e.target.closest('[data-case]');
     if (!b) return;
     const ref = d.projects[0].ref.replace(/-P\d+$/, ''); // the tab only shows when there are projects
