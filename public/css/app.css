@@ -135,6 +135,7 @@ a.row:hover { background: var(--fill); text-decoration: none; }
 .field { display: grid; grid-template-columns: 220px 1fr; align-items: start; gap: 14px; padding: 14px 0; }
 .field + .field { border-top: 1px solid var(--sep); }
 .field > label { padding-top: 8px; font-size: 15px; color: var(--text); font-weight: 500; }
+.modal .field { grid-template-columns: 1fr; gap: 6px; } /* dialogs are too narrow for the 220px label column */
 @media (max-width: 640px) {
   .field { grid-template-columns: 1fr; gap: 6px; }
   .field > label { padding-top: 0; font-size: 13px; color: var(--text2); }
@@ -690,7 +691,7 @@ svg.chart [data-tip]:hover { opacity: .85; }
 .dual input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--fill2); }
 .dual input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill2); }
 .dual input[type=range]:disabled { opacity: .45; }
-.vers > summary { cursor: pointer; list-style: none; display: inline-flex; gap: 6px; align-items: center; }
+.vers > summary { cursor: pointer; list-style: none; display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .vers > summary::after { content: '▾'; color: var(--text2); }
 .vers-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .orghead .pill.ver { order: 3; align-self: center; }
@@ -752,7 +753,7 @@ svg.chart [data-tip]:hover { opacity: .85; }
 
 /* Touch screens (iPad, v2.13): pickers inside tables and lists get finger-sized tap areas; mouse layouts stay as they are. */
 @media (pointer: coarse) {
-  .pic-pick > summary, details.vers > summary { min-height: 36px; display: flex; align-items: center; gap: 6px; }
+  .pic-pick > summary, details.vers > summary { min-height: 36px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .msel-opt { min-height: 40px; }
 }
 /* v2.13: uploaded files (Correct Excel file, Noted documents, feedback files, Documents) filled light blue, the
