@@ -121,7 +121,8 @@ export async function render(page, ctx) {
 
   // Re-submission: Submitted when a re-submission was sent; the dropdown lists every version.
   const approvedNow = (s) => s.count > 0 && s.ok >= s.count;
-  const decisionPill = (s) => (approvedNow(s) ? `<span class="pill green">${tr('Approved', 'อนุมัติ')}</span>` : `<span class="pill orange">${tr('Not approved', 'ยังไม่อนุมัติ')}</span>`);
+  // The decision shows only once every project has one (dec: projects decided; older servers lack it).
+  const decisionPill = (s) => (!(s.count > 0 && s.dec >= s.count) ? '' : approvedNow(s) ? `<span class="pill green">${tr('Approved', 'อนุมัติ')}</span>` : `<span class="pill orange">${tr('Not approved', 'ยังไม่อนุมัติ')}</span>`);
   const resubCell = (s) => {
     if (!s.rs) return `<span class="pill">${tr('Not submitted', 'ยังไม่ส่ง')}</span>`;
     const items = (s.vers || []).map((v) => `<li><b>${v.round ? `${esc(v.round)} ` : ''}v${v.v ?? '?'}</b> <span class="muted">${v.at ? esc(dateTimeFmt(v.at)) : '—'}</span>

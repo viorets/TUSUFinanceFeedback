@@ -194,7 +194,7 @@ function boot_(req, user) {
     const pre = byKey_(tabRows_('PrePitch'), 'Project Ref');
     const formRows = byKey_(tabRows_('OrgPrePitch'), 'Org Ref'); // v2.22: the budget-form box (preDone_)
     const org = function (ref) {
-      return orgs[ref] || (orgs[ref] = { count: 0, pending: 0, at: '', people: [], proposed: 0, approved: null, est: 0, pp: 0, rp: 0, ok: 0, fin: null,
+      return orgs[ref] || (orgs[ref] = { count: 0, pending: 0, at: '', people: [], proposed: 0, approved: null, est: 0, pp: 0, rp: 0, ok: 0, dec: 0, fin: null,
         ver: null, vers: [], rs: 0, rounds: [], slots: [], pr: 0 });
     };
     s.orgs.forEach(function (o) {
@@ -229,6 +229,7 @@ function boot_(req, user) {
       if (est != null) x.est += est; // v2.26: saved estimates only, as the Dashboard and the organization page
       const fin = pitch[ref] ? num_(pitch[ref]['Final Approved Budget']) : null;
       if (fin != null) x.approved = (x.approved || 0) + fin;
+      if (resub[ref] && resub[ref]['Decision']) x.dec++; // dec = projects with a Re-submission decision
       if (resub[ref] && resub[ref]['Decision'] === 'Approved') { x.ok++; if (fin != null) x.fin = (x.fin || 0) + fin; }
     });
     const pOf = {}; s.projects.forEach(function (p) { (pOf[p['Org Ref']] = pOf[p['Org Ref']] || []).push(p['Project Ref']); });
