@@ -151,5 +151,5 @@ export const RETIRED = ["LP-OTH-01","LP-OTH-02","LP-OTH-03","LP-OTH-04","LP-OTH-
 
 // Feedback-site patch (5 Dec 2026): organizations the pitching site's submissions and Sheet use, but its master
 // list no longer has (admin edits lost). Values from the Submissions Sheet. Drop an entry once the pitching list has it.
-const PATCH = [{"code":"RS-IND-23","en":"กลุ่มอิสระเทเบิลท็อปเกมแห่งมหาวิทยาลัยธรรมศาสตร์","th":"กลุ่มอิสระเทเบิลท็อปเกมแห่งมหาวิทยาลัยธรรมศาสตร์","active":true,"type":"IND","campus":"RS","category":"IND"},{"code":"RS-IND-14","en":"ชุมนุมไทยคดีศึกษาแห่งมหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต","th":"ชุมนุมไทยคดีศึกษาแห่งมหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต","active":true,"type":"CLUB","campus":"RS","category":"REL"}];
+const PATCH = [{"code":"RS-IND-23","en":"กลุ่มอิสระเทเบิลท็อปเกมแห่งมหาวิทยาลัยธรรมศาสตร์","th":"กลุ่มอิสระเทเบิลท็อปเกมแห่งมหาวิทยาลัยธรรมศาสตร์","active":true,"type":"IND","campus":"RS","category":"IND"},{"code":"RS-IND-14","en":"ชุมนุมไทยคดีศึกษาแห่งมหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต","th":"ชุมนุมไทยคดีศึกษาแห่งมหาวิทยาลัยธรรมศาสตร์ ศูนย์รังสิต","active":true,"type":"CLUB","campus":"RS","category":"ACA"}];
 PATCH.forEach((p) => { const i = ORGS.findIndex((o) => o.code === p.code); if (i >= 0) ORGS[i] = { ...ORGS[i], ...p }; else ORGS.push(p); });
