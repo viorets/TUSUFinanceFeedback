@@ -40,6 +40,7 @@ const VIEWS = {
   mine: () => import('./views/mine.js'),
   schedule: () => import('./views/schedule.js'),
   markup: () => import('./views/markup.js'),
+  plan: () => import('./views/plan.js'),
 };
 
 const ctx = {
@@ -66,6 +67,7 @@ function parse(hash) {
   if (a === 'markup') return { view: 'markup', q: new URLSearchParams(query) };
   if (a === 'org' && b) return { view: 'org', ref: decodeURIComponent(b), tab: c || 'prepitch' };
   if (a === 'admin') return { view: 'admin' };
+  if (a === 'plan') return { view: 'plan' }; // budget plan, opened from the Admin console
   if (a === 'dashboard') return { view: 'dashboard' };
   if (a === 'control') return { view: 'control' };
   if (a === 'mine') return { view: 'mine' };
@@ -90,7 +92,7 @@ function shell(route) {
       ${tab('#/', 'grid', tr('Organizations', 'องค์กร'), route.view === 'list' || route.view === 'org')}
       ${tab('#/mine', 'user', tr('My projects', 'โครงการของฉัน'), route.view === 'mine')}
       ${tab('#/schedule', 'clock', tr('Pitch schedule', 'ตารางนำเสนอ'), route.view === 'schedule')}
-      ${ctx.adminTab ? tab('#/admin', 'shield', tr('Admin console', 'คอนโซลผู้ดูแล'), route.view === 'admin') : ''}
+      ${ctx.adminTab ? tab('#/admin', 'shield', tr('Admin console', 'คอนโซลผู้ดูแล'), route.view === 'admin' || route.view === 'plan') : ''}
       ${ctx.control ? tab('#/control', 'sliders', tr('Control', 'ควบคุม'), route.view === 'control') : ''}
       ${ctx.boot?.link ? `<a href="${esc(ctx.boot.link.url)}" target="_blank" rel="noopener">${icon('ext', 18)}<span>${esc(ctx.boot.link.label || tr('Schedule', 'ตารางเวลา'))}</span></a>` : ''}
       <span class="pill blue role">${esc(roleLabel)}</span>
@@ -133,7 +135,7 @@ const chromeSize = new ResizeObserver(([e]) => document.documentElement.style.se
 
 async function render() {
   const route = parse(location.hash);
-  if ((route.view === 'admin' && !ctx.adminTab) || (route.view === 'control' && !ctx.control)) { ctx.go('#/'); return; }
+  if ((route.view === 'admin' && !ctx.adminTab) || (route.view === 'control' && !ctx.control) || (route.view === 'plan' && !ctx.canCase)) { ctx.go('#/'); return; }
   root.innerHTML = shell(route);
   // Sticky parts of a page (the list's phase tabs) sit under the top bar: its height as --chrome-h (v2.11).
   chromeSize.disconnect();

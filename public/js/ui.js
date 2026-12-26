@@ -126,6 +126,17 @@ export const saving = (run) => busy(tr('Saving…', 'กำลังบันท
 export const errorBox = (msg, title = tr('Couldn’t save', 'บันทึกไม่สำเร็จ')) =>
   dialog(title, `<p class="err">${esc(msg)}</p>`, [{ v: true, label: tr('OK', 'ตกลง'), cls: 'primary' }], { sticky: true });
 
+// Saves a file made in the page.
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 const sk = (w, h, extra = '') => `<div class="skel" style="width:${w};height:${h}px;${extra}"></div>`;
 export function skeleton(rows = 5) {
   return `<div aria-busy="true" aria-label="Loading">${sk('45%', 30, 'margin:8px 0 10px')}${sk('30%', 14, 'margin-bottom:22px')}

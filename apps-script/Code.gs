@@ -114,6 +114,7 @@ const TABS = {
   Settings: ['Key', 'Value', 'Updated At', 'Updated By'],
   OrgStatus: ['Org Ref', 'Status', 'Updated At', 'Updated By'],
   Texts: ['Key', 'EN', 'TH', 'Updated At', 'Updated By'],
+  Plan_Log: ['Logged At', 'By', 'Action', 'Fingerprint', 'Details'], // budget plan: Prepared / Signed / Template / Ceiling / Signed copy
   MasterData: ['Kind', 'Code', 'EN', 'TH', 'Type', 'Campus', 'Category', 'Active', 'Updated At', 'Updated By'],
 };
 // Feedback questions the Owner can mark Required / Not required, with their defaults (= the rules before v2).
@@ -148,6 +149,7 @@ const ACTIONS = {
   savePhaseDates: savePhaseDates_, saveMarkupDefaults: saveMarkupDefaults_, saveRoundKinds: saveRoundKinds_, markupOpen: markupOpen_, saveMarkupDraft: saveMarkupDraft_, markupCopy: markupCopy_, markupExport: markupExport_,
   presence: presence_, saveMarked: saveMarked_, setFinished: setFinished_, saveMasterData: saveMasterData_, carryToPitching: carryToPitching_,
   carryNotesToPitching: carryNotesToPitching_, setPreFinished: setPreFinished_, setOrgPreFinished: setOrgPreFinished_,
+  planData: planData_, planTemplate: planTemplate_, savePlanFile: savePlanFile_, savePlanCeiling: savePlanCeiling_, signPlan: signPlan_,
 };
 
 function doPost(e) {
@@ -278,8 +280,7 @@ function org_(req, user) {
     const slots = {};
     schedule_().forEach(function (r) { slotRefs_(r, refs).forEach(function (p) { slots[p] = r; }); });
     // Re-submitted data (v2.13): the organization's latest Re-Submission round and its projects, by Project Ref.
-    const ro = s.resubOrgs.filter(function (x) { return x['Org Ref'] === ref; })
-      .sort(function (a, b) { return orgKey_(a) < orgKey_(b) ? 1 : -1; })[0];
+    const ro = latestResub_(s, ref);
     const resubmitted = ro ? {
       round: roundOf_(ro), version: ro['Version'], at: iso_(ro['Submitted At']), total: num_(ro['Total Proposed Budget']), projects: {},
       budgetForm: String(ro['Budget Proposal Form (.xlsx)'] || ''), // the round's re-submitted Excel
@@ -1813,6 +1814,11 @@ function roundOf_(r) {
   return k.indexOf('_') > 0 ? k.slice(0, k.lastIndexOf('_')) : '';
 }
 function orgKey_(r) { return roundOf_(r) + '_' + r['Org Ref']; }
+// An organization's latest Re-Submission row, or undefined.
+function latestResub_(s, ref) {
+  return s.resubOrgs.filter(function (x) { return x['Org Ref'] === ref; })
+    .sort(function (a, b) { return orgKey_(a) < orgKey_(b) ? 1 : -1; })[0];
+}
 
 // The project as it stands in the latest submission; the organization always comes from here, never from the client.
 function project_(ref) {
@@ -2575,6 +2581,165 @@ function verifyUser_(idToken) {
   const email = u.email.toLowerCase();
   c.put(key, email, 600);
   return { email: email };
+}
+
+/* ---------- budget plan (ร่างแผนงบประมาณ) ---------- */
+// The page (public/js/views/plan.js) fills a tagged Word template with the approved budgets. Admins, Chiefs and Data
+// team staff only (canCase_). The template and the signed copies are in PLAN_FOLDER, in the script owner's My Drive
+// and shared with nobody: Staff can open the feedback folder.
+// The fingerprint is a digest of everything the document prints. "Prepared" and "Signed" are rows of Plan_Log that
+// carry it, so any later change (a budget, a name, a case, the ceiling, the template) cancels both by itself.
+const PLAN_FOLDER = 'TUSU Budget Plan (private)';
+const PLAN_CAMPUSES = ['CT', 'TP', 'RS', 'LP', 'PY'];
+function needPlan_(user) { if (!canCase_(user)) throw new Error('Only Admins, Chiefs and Data team staff can open the budget plan'); }
+function planFolder_() { return child_(DriveApp.getRootFolder(), PLAN_FOLDER); }
+function planSetting_(key) { const r = settings_().filter(function (x) { return x['Key'] === key; })[0]; return r ? r['Value'] : ''; }
+function planTemplateOf_() { return parse_(String(planSetting_('Plan Template'))) || {}; } // { now: { id, name, at, by }, prev: the same }
+function planLog_(user, action, fp, details) { tab_('Plan_Log').appendRow([new Date(), user.email, action, fp, cell_(details)]); }
+
+// Always with Lampang, whatever the Admin switch says. No contacts.
+function plan_() {
+  const s = subs_();
+  const gone = hidden_(s.log); const shut = closed_();
+  const pit = byKey_(tabRows_('Pitching'), 'Project Ref');
+  const xl = byKey_(tabRows_('OrgPitching'), 'Org Ref');
+  const rs = byKey_(tabRows_('Resubmission'), 'Project Ref'); // the Excel decision is keyed by the organization's code
+  const master = byKey_((masterData_() || { orgs: [] }).orgs, 'code');
+  const again = {};
+  const orgs = s.orgs.filter(function (o) { return gone.indexOf(o['Org Ref']) < 0; }).map(function (o) {
+    const ref = o['Org Ref']; const m = master[ref] || {}; const ro = latestResub_(s, ref);
+    if (ro) s.resubProjects.forEach(function (p) { if (orgKey_(p) === orgKey_(ro)) again[p['Project Ref']] = p; });
+    const f = files_((xl[ref] || {})['Correct Excel File'])[0];
+    return { ref: ref, name: m.th || o['Organization'] || '', campus: m.campus || ref.slice(0, 2), category: m.category || '', closed: shut[ref] || null,
+      excel: f ? f.id : '', excelDecision: (rs[ref] || {})['Decision'] || '', resub: !!ro };
+  }).sort(function (a, b) { return a.ref < b.ref ? -1 : 1; });
+  const keep = orgs.map(function (o) { return o.ref; });
+  const projects = s.projects.filter(function (p) { return keep.indexOf(p['Org Ref']) >= 0; }).map(function (p) {
+    const ref = p['Project Ref']; const r = pit[ref] || {}; const a = again[ref];
+    return { ref: ref, org: p['Org Ref'], no: Number(p['Project No']) || 0, name: (a && a['Project Name']) || p['Project Name'] || '',
+      requested: num_(p['Budget']), approved: num_(r['Final Approved Budget']), resub: a ? num_(a['Budget']) : null,
+      decision: (rs[ref] || {})['Decision'] || '', at: iso_(r['Updated At']), by: r['Updated By'] || '' };
+  }).sort(function (a, b) { return a.org < b.org ? -1 : a.org > b.org ? 1 : a.no - b.no; });
+  const own = num_(planSetting_('Plan Ceiling'));
+  const out = { orgs: orgs, projects: projects, ceiling: own != null ? own : allocated_() };
+  const t = planTemplateOf_();
+  out.fingerprint = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([out, (t.now || {}).id || '']), Utilities.Charset.UTF_8)).slice(0, 24);
+  out.template = t.now ? { name: t.now.name, at: t.now.at, by: t.now.by, prev: t.prev ? t.prev.name : '' } : null;
+  return out;
+}
+
+// { prepared, signed: { at, by, details } | null, cancelled: a sign-off exists, but for other figures }.
+function planState_(fp) {
+  const out = { prepared: null, signed: null, cancelled: false };
+  tabRows_('Plan_Log').forEach(function (r) {
+    const a = r['Action']; if (a !== 'Prepared' && a !== 'Signed') return;
+    if (r['Fingerprint'] !== fp) { out.cancelled = true; return; }
+    out[a.toLowerCase()] = { at: iso_(r['Logged At']), by: r['By'], details: parse_(String(r['Details'])) || {} };
+    if (a === 'Prepared') out.signed = null; // prepared again: signed again
+  });
+  if (out.prepared) out.cancelled = false;
+  return out;
+}
+function planOut_() { const p = plan_(); p.sign = planState_(p.fingerprint); return p; }
+function planData_(req, user) { needPlan_(user); return planOut_(); }
+// Before anything that relies on the figures: read our tabs again from the Sheet, hand edits included.
+function planFresh_() { bump_('Pitching', 'OrgPitching', 'Resubmission', 'OrgStatus', 'Settings', 'MasterData', 'Plan_Log'); }
+
+// The template's bytes; every use is logged (what: review / check / update / template).
+function planTemplate_(req, user) {
+  needPlan_(user);
+  const t = planTemplateOf_().now;
+  if (!t) throw new Error('No template yet');
+  const what = ['review', 'check', 'update', 'template'].indexOf(req.what) >= 0 ? req.what : 'template';
+  tab_('Export_Log').appendRow([new Date(), user.email, 'budget plan: ' + what, 'Word']);
+  return req.bytes === false ? {} : { data: Utilities.base64Encode(DriveApp.getFileById(t.id).getBlob().getBytes()) };
+}
+
+// kind: template (a new one; the one before is kept) | previous (swap back) | signed (the clean copy: only for figures signed off now).
+function savePlanFile_(req, user) {
+  needPlan_(user);
+  planFresh_();
+  const kind = req.kind; const t = planTemplateOf_();
+  if (kind === 'previous') {
+    if (!t.prev) throw new Error('There is no previous template');
+    setSetting_('Plan Template', JSON.stringify({ now: t.prev, prev: t.now }), user);
+    planLog_(user, 'Template', '', 'previous: ' + t.prev.name);
+  } else if (kind === 'template' || kind === 'signed') {
+    const name = text_(req.name, 150).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    if (!/\.docx$/i.test(name)) throw new Error('Only a Word file (.docx) can go here');
+    const bytes = Utilities.base64Decode(String(req.data || ''));
+    if (bytes.length > MAX_BYTES) throw new Error('File is larger than 12 MB');
+    if (bytes[0] !== 80 || bytes[1] !== 75) throw new Error('This is not a Word file (.docx)'); // PK: a zip
+    let fp = '';
+    if (kind === 'signed') {
+      const p = planOut_(); fp = p.fingerprint;
+      if (req.fingerprint !== fp || !p.sign.signed) throw new Error('The figures are not signed off, or changed after the sign-off. Reload the page.');
+    }
+    const f = planFolder_().createFile(Utilities.newBlob(bytes, KINDS.docx, name));
+    if (kind === 'template') setSetting_('Plan Template', JSON.stringify({ now: { id: f.getId(), name: name, at: new Date().toISOString(), by: user.email }, prev: t.now || null }), user);
+    planLog_(user, kind === 'template' ? 'Template' : 'Signed copy', fp, name);
+  } else throw new Error('Bad kind');
+  bump_('Plan_Log');
+  return planOut_();
+}
+
+function savePlanCeiling_(req, user) {
+  needPlan_(user);
+  const v = money_(req.ceiling);
+  setSetting_('Plan Ceiling', v, user);
+  planLog_(user, 'Ceiling', '', String(v));
+  bump_('Plan_Log');
+  return planOut_();
+}
+
+// Campus totals of the approved budgets, in satang (whole numbers add up exactly).
+function planTotals_(p) {
+  const campus = {}; const out = {};
+  p.orgs.forEach(function (o) { campus[o.ref] = o.campus; });
+  PLAN_CAMPUSES.forEach(function (c) { out[c] = 0; });
+  p.projects.forEach(function (x) { const c = campus[x.org]; out[c] = (out[c] || 0) + Math.round((x.approved || 0) * 100); });
+  return out;
+}
+
+// step prepare: the checks were read; notes = { 'RS-ACA-01': reason } for every organization whose sources differ.
+// step sign: another person, who types each campus total from the committee's record.
+function signPlan_(req, user) {
+  needPlan_(user);
+  planFresh_();
+  locked_(function () {
+    const p = planOut_();
+    if (req.fingerprint !== p.fingerprint) throw new Error('The data changed after this page loaded. Reload the page and check it again.');
+    if (!p.template) throw new Error('No template yet');
+    const open = p.orgs.filter(function (o) { return !o.closed; });
+    if (!p.orgs.length || open.length) throw new Error('Every case must be closed first (' + open.length + ' open)');
+    const none = p.projects.filter(function (x) { return x.approved == null; });
+    if (none.length) throw new Error('No final approved budget: ' + none.map(function (x) { return x.ref; }).join(', '));
+    if (req.step === 'prepare') {
+      const notes = {};
+      Object.keys(req.notes || {}).forEach(function (k) { if (ORG_REF.test(k)) notes[k] = text_(req.notes[k], 500).trim(); });
+      // The page also compares the Correct Excel files, which this script does not read; the re-submitted budgets are checked here too.
+      p.orgs.forEach(function (o) {
+        const own = p.projects.filter(function (x) { return x.org === o.ref; });
+        const differs = own.some(function (x) { return x.approved > 0 ? x.resub !== x.approved : (x.resub || 0) > 0; });
+        if (differs && !(o.ref in notes)) notes[o.ref] = '';
+      });
+      const empty = Object.keys(notes).filter(function (k) { return !notes[k]; });
+      if (empty.length) throw new Error('Write a reason for each difference: ' + empty.join(', '));
+      const details = JSON.stringify({ notes: notes });
+      if (details.length > 45000) throw new Error('The reasons are too long');
+      planLog_(user, 'Prepared', p.fingerprint, details);
+    } else if (req.step === 'sign') {
+      if (!p.sign.prepared) throw new Error('The plan is not prepared yet');
+      if (p.sign.prepared.by === user.email) throw new Error('The person who prepared the plan cannot sign it');
+      const have = planTotals_(p);
+      const bad = PLAN_CAMPUSES.filter(function (c) { const v = (req.totals || {})[c]; return v === '' || v == null || Math.round(Number(v) * 100) !== have[c]; });
+      if (bad.length) throw new Error('These campus totals differ from the site: ' + bad.join(', '));
+      planLog_(user, 'Signed', p.fingerprint, '{}');
+    } else throw new Error('Bad step');
+    bump_('Plan_Log');
+  });
+  return planOut_();
 }
 
 /* ---------- daily backup (v2.6.1) ---------- */

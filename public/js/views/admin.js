@@ -8,7 +8,7 @@
 // v2.13: round codes (First-Submission or Re-Submission per round of the pitching site); PDF editor defaults (text
 // size, text colour, shape colour, font).
 import { tr } from '../i18n.js';
-import { $, esc, icon, toast, dateTimeFmt, moneyBox, parseMoney, liveMoney, errorBox, confirmBox, ROLE_LABEL, busy, saving, dialog } from '../ui.js';
+import { $, esc, icon, toast, dateTimeFmt, moneyBox, parseMoney, liveMoney, errorBox, confirmBox, ROLE_LABEL, busy, saving, dialog, download } from '../ui.js';
 import { call, cached, forget, forgetAll, peek, remember } from '../api.js';
 import { ORGS } from '../masterdata.js';
 import { PENDING } from '../project.js';
@@ -20,6 +20,8 @@ const ROLES = ['Admin', 'Chief', 'Staff', 'Data team staff'];
 const PHASE_LIST = [['prepitch', () => tr('Pre-pitch', 'ก่อนการนำเสนอ')], ['pitching', () => tr('Pitching', 'การนำเสนอ')], ['resubmit', () => tr('Re-submission', 'การส่งแก้ไข')]];
 const roleLabel = ROLE_LABEL;
 const title = (ic, text, extra = '') => `<h2 class="section-title">${icon(ic, 20)}${text}${extra}</h2>`;
+// The budget plan page (views/plan.js): Admins, Chiefs and Data team staff.
+const planLink = (ctx) => (ctx.canCase ? `<a class="btn" href="#/plan">${icon('file', 16)}${tr('Budget plan (Word)', 'ร่างแผนงบประมาณ (Word)')}</a>` : '');
 let st = null; // { users (working copy), saved (JSON), phases (draft), phasesSaved (JSON), save: { users, phases } }
 
 const usersDirty = () => !!st?.users && JSON.stringify(st.users) !== st.saved;
@@ -161,7 +163,7 @@ function draw(page, ctx, d) {
     <p class="foot">${tr('Hidden from the list, Dashboard, export and print unless added back. Admins and Chiefs can add one back or remove it again; each change is logged.', 'ไม่แสดงในรายชื่อ แดชบอร์ด การส่งออก และการพิมพ์ เว้นแต่เพิ่มกลับ ผู้ดูแลและหัวหน้าเพิ่มกลับหรือนำออกอีกครั้งได้ ทุกการเปลี่ยนแปลงจะถูกบันทึก')}</p>`;
 
   page.innerHTML = `<h1 class="grad">${tr('Admin console', 'คอนโซลผู้ดูแล')}</h1>
-    <div class="admin-top">${d.sheetUrl ? `<a class="btn" href="${esc(d.sheetUrl)}" target="_blank" rel="noopener">${icon('ext', 16)}${tr('Open Google Sheet', 'เปิด Google Sheet')}</a>` : ''}</div>
+    <div class="admin-top">${d.sheetUrl ? `<a class="btn" href="${esc(d.sheetUrl)}" target="_blank" rel="noopener">${icon('ext', 16)}${tr('Open Google Sheet', 'เปิด Google Sheet')}</a>` : ''}${planLink(ctx)}</div>
     ${admin ? exportPart : ''}${usersPart}${phasesPart}${datesPart}${roundsPart}${sizePart}${allocPart}${lampangPart}${removedPart}
     ${d.log ? logSection() : ''}`;
 
@@ -549,7 +551,8 @@ function parseCsv(text, sep = ',') {
 // Data team staff: the edit log only.
 function drawLog(page, ctx, d) {
   st = null;
-  page.innerHTML = `<h1 class="grad">${tr('Admin console', 'คอนโซลผู้ดูแล')}</h1>${logSection()}`;
+  page.innerHTML = `<h1 class="grad">${tr('Admin console', 'คอนโซลผู้ดูแล')}</h1>
+    <div class="admin-top">${planLink(ctx)}</div>${logSection()}`;
   paintLogRows(page, ctx, d);
 }
 
@@ -585,15 +588,6 @@ function paintLogRows(page, ctx, d) {
 const PREPARING = () => tr('Preparing export…', 'กำลังเตรียมไฟล์ส่งออก…');
 const PHASE_SHEETS = [['prepitch', 'Pre-pitch'], ['pitching', 'Pitching'], ['resubmit', 'Re-submission']];
 const stamp = () => new Date().toISOString().slice(0, 10);
-function download(blob, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 
 // One row per project: organization columns, project columns, then each included phase's columns (prefixed).
 function flatRows(d) {

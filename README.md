@@ -50,6 +50,26 @@ Files are stored as JSON `{ id, name }`. Tabs are created by `setup()` / on firs
 
 - Pitching phases (v2.1): Admins and Chiefs switch Pre-pitch, Pitching and Re-submission On / Off in the admin console (`Settings` key `Phases`, default all On). An Off phase shows "Pending Phase" on every organization page and in print, and its writes and uploads are refused.
 
+## Budget plan (ร่างแผนงบประมาณ)
+
+`#/plan`, opened from the Admin console: Admins, Chiefs and Data team staff (`canCase_`). The browser fills a tagged Word
+template with the approved budgets; the server only gives the data, keeps the files and records the sign-off.
+
+| Part | What it does |
+| --- | --- |
+| `public/js/plan-data.js` | Groups, sums (in satang), percentages, checks, the three-source comparison. Tested by `tools/test-client.mjs`. |
+| `public/js/plan-docx.js` | Fills the template, adds the review copy's colours and source list, reads a filled file back, updates it. Only `word/document.xml` changes. |
+| `public/js/views/plan.js` | The page, six steps. |
+| `Code.gs`, "budget plan" | `planData`, `planTemplate`, `savePlanFile`, `savePlanCeiling`, `signPlan`. Files: Drive folder `TUSU Budget Plan (private)` of the script owner. Tab `Plan_Log`; Settings `Plan Template`, `Plan Ceiling`. |
+
+- **Tags**, typed in Word as plain text: `{{ceiling}}`, `{{ceilingText}}`, `{{requested}}`, `{{projects}}`, `{{total}}`; per campus (CT TP RS LP PY) `{{total:CT}}`, `{{pct:CT}}`;
+  per line of table 3.5 `{{group:VOL}}`, `{{gpct:VOL}}` with TUSU-CT/TP/RS/LP, COUNCIL-CT/TP/RS/LP, ELECTION, AFFAIRS (and AFFAIRS-CT …), VOL, ACA, REL, ART, SPT, IND.
+- **Lists**: per chapter one borderless table of three sample rows (group, organization, project), each with `{{name}}` and `{{amount}}`; the first cell also has `{{list:CT}}`. Each table uses its own numbered list, so numbers restart.
+- **Groups** come from the master data's campus and category; the student union, council, election committee and student affairs division by code (`BODY`). An organization in no group blocks the sign-off.
+- **Sign-off**: a fingerprint of everything printed. "Prepared" and "Signed" carry it, by two different people, only when every case is closed. Any later change cancels both.
+- **This repository is public**: never commit the template, a filled plan or real figures. Tests use made-up data.
+- `.github/workflows/site-check.yml` opens the site and the script once a day.
+
 ## Design
 
 v2.1 follows Apple's newest look: a floating translucent ("glass") top bar, rounder layered cards, filled fields,

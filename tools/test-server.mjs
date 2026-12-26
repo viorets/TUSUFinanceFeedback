@@ -270,4 +270,72 @@ test('Booked slots go to the projects that exist, not to P01..Pn by slot count (
   assert.deepEqual([...g.slotRefs_({ ref: 'TP-OTH-02-P02' }, ['TP-OTH-02-P01', 'TP-OTH-02-P02'])], ['TP-OTH-02-P02']); // a Sheet row
 });
 
+// Budget plan: made-up figures; fp stands in for the digest.
+function planServer(plan, log = []) {
+  const g = load();
+  const rows = () => log.map((r) => ({ 'Logged At': r[0], By: r[1], Action: r[2], Fingerprint: r[3], Details: r[4] }));
+  Object.assign(g, { bump_() {}, locked_: (f) => f(), tabRows_: (t) => (t === 'Plan_Log' ? rows() : []), tab_: () => ({ appendRow: (r) => log.push(r) }), plan_: () => structuredClone(plan) });
+  return { g, log };
+}
+const A = { email: 'a@x', role: 'Chief' }; const B = { email: 'b@x', role: 'Data team staff' };
+const plan = () => ({ fingerprint: 'fp1', template: { name: 't.docx' }, ceiling: 1, orgs: [{ ref: 'RS-VOL-01', campus: 'RS', closed: { at: 'T' } }],
+  projects: [{ ref: 'RS-VOL-01-P01', org: 'RS-VOL-01', approved: 0.1, resub: 0.1 }, { ref: 'RS-VOL-01-P02', org: 'RS-VOL-01', approved: 0.2, resub: 0.2 }] });
+const totals = { CT: 0, TP: 0, RS: 0.3, LP: 0, PY: 0 };
+
+test('Budget plan: Staff are refused by every action', () => {
+  const { g } = planServer(plan());
+  ['planData_', 'planTemplate_', 'savePlanFile_', 'savePlanCeiling_', 'signPlan_'].forEach((f) => assert.throws(() => g[f]({}, { email: 's@x', role: 'Staff' }), /Only Admins/));
+});
+
+test('Budget plan: two people, right totals; the preparer, a wrong or empty total and an unprepared plan are refused', () => {
+  const { g } = planServer(plan());
+  const sign = (u, t) => g.signPlan_({ step: 'sign', fingerprint: 'fp1', totals: t }, u);
+  assert.throws(() => sign(B, totals), /not prepared/);
+  g.signPlan_({ step: 'prepare', fingerprint: 'fp1' }, A);
+  assert.throws(() => sign(A, totals), /cannot sign/);
+  assert.throws(() => sign(B, { ...totals, RS: 0.31 }), /RS/);
+  assert.throws(() => sign(B, { ...totals, PY: '' }), /PY/);
+  assert.equal(sign(B, totals).sign.signed.by, 'b@x');
+  assert.equal(g.signPlan_({ step: 'prepare', fingerprint: 'fp1' }, B).sign.signed, null); // prepared again: signed again
+});
+
+test('Budget plan: an open case, a missing budget and an unexplained difference are refused', () => {
+  const run = (change, notes) => { const p = plan(); change(p); return planServer(p).g.signPlan_({ step: 'prepare', fingerprint: 'fp1', notes }, A); };
+  assert.throws(() => run((p) => { p.orgs[0].closed = null; }), /closed first/);
+  assert.throws(() => run((p) => { p.projects[0].approved = null; }), /No final approved budget: RS-VOL-01-P01/);
+  const differ = (p) => { p.projects[0].resub = 0.2; p.projects[1].resub = 0.1; };
+  assert.throws(() => run(differ), /reason for each difference: RS-VOL-01/);
+  assert.equal(run(differ, { 'RS-VOL-01': 'agreed' }).sign.prepared.details.notes['RS-VOL-01'], 'agreed');
+});
+
+test('Budget plan: a changed figure cancels the sign-off, and the clean copy is then refused', () => {
+  const p = plan(); const { g, log } = planServer(p);
+  g.signPlan_({ step: 'prepare', fingerprint: 'fp1' }, A);
+  g.signPlan_({ step: 'sign', fingerprint: 'fp1', totals }, B);
+  g.Utilities = { base64Decode: () => [80, 75, 3], newBlob: () => ({}) }; g.planFolder_ = () => ({ createFile: () => ({ getId: () => 'id' }) });
+  const signed = () => g.savePlanFile_({ kind: 'signed', name: 'p.docx', data: 'x', fingerprint: 'fp1' }, A);
+  signed(); assert.equal(log.at(-1)[2], 'Signed copy');
+  p.fingerprint = 'fp2';
+  assert.equal(g.planData_({}, A).sign.cancelled, true);
+  assert.throws(signed, /not signed off/);
+  assert.throws(() => g.signPlan_({ step: 'sign', fingerprint: 'fp1', totals }, B), /changed after/);
+  assert.throws(() => g.savePlanFile_({ kind: 'template', name: 'p.pdf', data: 'x' }, A), /Only a Word file/);
+});
+
+test('Budget plan: what the page gets has the latest re-submission and no contacts', () => {
+  const g = load();
+  const o = (Round, x) => ({ 'Org Ref': 'RS-VOL-01', Round, Organization: 'Club', 'Submitter Email': 'secret@x', 'Telegram Phone': '0800000000', ...x });
+  const p = (Round, Budget, name) => ({ 'Org Ref': 'RS-VOL-01', Round, 'Project Ref': 'RS-VOL-01-P01', 'Project No': 1, 'Project Name': name, Budget });
+  const digests = [];
+  Object.assign(g, {
+    subs_: () => ({ orgs: [o('2569A')], projects: [p('2569A', 9, 'old')], resubOrgs: [o('2569B'), o('2569C')], resubProjects: [p('2569B', 7, 'b'), p('2569C', 5, 'c')], log: [] }),
+    tabRows_: (t) => ({ Pitching: [{ 'Project Ref': 'RS-VOL-01-P01', 'Final Approved Budget': 5 }], MasterData: [] }[t] || []),
+    Utilities: { computeDigest: (a, s) => { digests.push(s); return s; }, base64EncodeWebSafe: () => 'x'.repeat(40), DigestAlgorithm: {}, Charset: {} },
+  });
+  const out = g.planData_({}, A);
+  assert.equal(JSON.stringify(out).match(/secret|0800/), null);
+  assert.equal(out.projects[0].name, 'c'); assert.equal(out.projects[0].resub, 5); assert.equal(out.projects[0].requested, 9);
+  assert.ok(digests[0].includes('"approved":5'));
+});
+
 console.log(n, 'passed');

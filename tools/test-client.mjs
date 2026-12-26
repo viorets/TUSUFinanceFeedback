@@ -1,6 +1,7 @@
 // Page rule checks (v2.28): node tools/test-client.mjs
 // The pitching-slot rules in public/js/slots.js: grouping, the 15-minute link rule, the next pitch, overview lanes.
 import assert from 'node:assert/strict';
+import { buildPlan, compare, excelTotal, checkLabels, requiredTags } from '../public/js/plan-data.js';
 import { bookings, firstStart, linkOpen, lanes } from '../public/js/slots.js';
 
 let n = 0;
@@ -37,6 +38,72 @@ test('lanes: overlapping blocks sit side by side; touching blocks share a lane',
   assert.deepEqual(L.map((x) => x.of), [3, 3, 1, 3]);
   assert.equal(new Set([L[0].lane, L[1].lane, L[3].lane]).size, 3);
   assert.deepEqual(lanes([bk('09:00', '09:30'), bk('09:30', '10:00')], m), [{ lane: 0, of: 1 }, { lane: 0, of: 1 }]);
+});
+
+// Budget plan. Made-up organizations and amounts only: this repository is public.
+const org = (ref, campus, category, name, x = {}) => ({ ref, campus, category, name, closed: { at: 'T' }, excel: `f-${ref}`, excelDecision: 'Approved', resub: true, ...x });
+const prj = (ref, approved, x = {}) => ({ ref, org: ref.slice(0, -4), no: Number(ref.slice(-2)), name: ` Project  ${ref} `, requested: 1000, approved, resub: approved || null, decision: 'Approved', at: 'T', by: 'a@x', ...x });
+const sample = () => ({
+  ceiling: 1000.5, projects: [prj('CT-OTH-01-P01', 0.1), prj('CT-OTH-01-P02', 0.2), prj('RS-VOL-01-P01', 100), prj('RS-VOL-01-P02', 0), prj('RS-IND-01-P01', 99.7)],
+  orgs: [org('CT-OTH-01', 'CT', 'OTH', 'Body'), org('RS-VOL-01', 'RS', 'VOL', 'ชุมนุม A'), org('RS-IND-01', 'RS', 'IND', 'กลุ่มอิสระ B')],
+});
+const codes = (p, level) => p.checks.filter((c) => c.level === level).map((c) => `${c.code}:${c.ref}`);
+
+test('plan: sums in satang, percentages of the total, 0 baht in words, projects under a body directly', () => {
+  const p = buildPlan(sample());
+  assert.equal(p.values.total.text, '200.00');
+  assert.equal(p.values['total:CT'].text, '0.30');
+  assert.equal(p.values['pct:RS'].text, '99.85');
+  assert.equal(p.values['group:VOL'].text, '100.00');
+  assert.equal(p.values['p:RS-VOL-01-P02'].text, 'ไม่ตั้งงบประมาณ');
+  assert.equal(p.values.ceilingText.text, 'หนึ่งพันบาทห้าสิบสตางค์');
+  assert.deepEqual(p.lists.CT.map((r) => [r.level, r.key]), [[0, 'g:CT:TUSU'], [1, 'p:CT-OTH-01-P01'], [1, 'p:CT-OTH-01-P02']]);
+  assert.deepEqual(p.lists.RS.map((r) => r.level), [0, 1, 2, 2, 0, 1, 2]);
+  assert.equal(p.lists.RS[2].name, 'Project RS-VOL-01-P01');
+  assert.deepEqual(codes(p, 'block'), []);
+});
+
+test('plan: what blocks and what warns', () => {
+  const d = sample();
+  d.orgs[1].closed = null; d.orgs[2].name = 'ชุมนุม B'; d.orgs[0].excelDecision = '';
+  d.orgs.push(org('CT-OTH-05', 'CT', 'OTH', 'No group')); d.projects.push(prj('CT-OTH-05-P01', 5), prj('RS-IND-01-P02', null));
+  const p = buildPlan(d, 80060);
+  assert.deepEqual(codes(p, 'block'), ['open:RS-VOL-01', 'budget:RS-IND-01-P02', 'group:CT-OTH-05']);
+  assert.equal(p.values.total.text, '200.00'); // an organization in no group is not in the total: it blocks instead
+  assert.ok(codes(p, 'warn').includes('kind:RS-IND-01'));
+  assert.ok(codes(p, 'warn').includes('excelDecision:CT-OTH-01'));
+  assert.equal(p.checks.find((c) => c.code === 'over').by, '0.10'); // 200.00 + 800.60 - 1,000.50
+  assert.ok(!requiredTags(p).includes('group:AFFAIRS-LP'));
+});
+
+test('plan: a difference planted in each source is found; same everywhere is not listed', () => {
+  const excel = { 'CT-OTH-01': 0.3, 'RS-VOL-01': 100, 'RS-IND-01': 99.7 };
+  assert.deepEqual(compare(buildPlan(sample()), excel), []);
+  const site = sample(); site.projects[2].approved = 101;
+  assert.deepEqual(compare(buildPlan(site), excel).map((r) => [r.ref, r.why]), [['RS-VOL-01', ['again', 'excel']]]);
+  const swap = sample(); swap.projects[0].resub = 0.2; swap.projects[1].resub = 0.1; // the organization's total still agrees
+  assert.deepEqual(compare(buildPlan(swap), excel).map((r) => r.why), [['again']]);
+  assert.deepEqual(compare(buildPlan(sample()), { ...excel, 'RS-IND-01': null }).map((r) => r.why), [['noExcel']]);
+  assert.deepEqual(compare(buildPlan(sample()), { ...excel, 'RS-IND-01': 99 }).map((r) => r.why), [['excel']]);
+});
+
+test('plan: the approved total of a Correct Excel Summary tab; another form gives null', () => {
+  const head = ['', 'รวม', 'เปลี่ยนแปลง', 'รวม อนุมัติ'];
+  assert.equal(excelTotal([['Club'], head, [], ['Total', 50, 10, 40], ['P1', 50, 10, 40]]), 40);
+  assert.equal(excelTotal([['Club'], head, ['P1', 50, 10, 40]]), null);
+  assert.equal(excelTotal([['Total', 5]]), null);
+});
+
+test('plan: a filled file read back: typed over, changed on the site, project removed and added', () => {
+  const p = buildPlan(sample());
+  const labels = Object.entries(p.values).map(([key, v]) => ({ key, text: v.text, was: v.text.slice(0, 30) }));
+  assert.deepEqual(checkLabels(labels, p), { edited: [], stale: [], gone: [], added: [] });
+  labels.find((l) => l.key === 'p:RS-VOL-01-P01').text = '999.00 บาท';
+  const d = sample(); d.projects[4] = prj('RS-IND-01-P02', 90);
+  const c = checkLabels(labels, buildPlan(d));
+  assert.deepEqual(c.edited.map((l) => l.key), ['p:RS-VOL-01-P01']);
+  assert.ok(c.stale.some((l) => l.key === 'total' && l.now === '190.30'));
+  assert.deepEqual([c.gone, c.added], [['p:RS-IND-01-P01'], ['p:RS-IND-01-P02']]);
 });
 
 console.log(`${n} passed`);

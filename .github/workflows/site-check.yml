@@ -1,0 +1,20 @@
+# Opens the live site and its Apps Script once a day; GitHub emails the last person who edited the schedule if it fails.
+# GitHub runs schedules only from the default branch, so this starts once it is on main.
+name: Daily site check
+on:
+  schedule:
+    - cron: '0 1 * * *' # 08:00 in Thailand
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Site
+        run: curl -fsSL --retry 3 --max-time 60 https://tusu-budget-pitching-feedback.web.app/ | grep -q 'js/app.js'
+      - name: Apps Script
+        run: |
+          url=$(grep -oE 'https://script\.google\.com/macros/s/[^"'"'"']+/exec' public/js/config.js | head -1)
+          curl -fsSL --retry 3 --max-time 60 "$url" | grep -q '"ok":true'

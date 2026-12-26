@@ -112,7 +112,7 @@ const MIME = {
   doc: 'application/msword', // v2.15: only = 'word' (Noted documents)
 };
 const EXCEL = ['xlsx', 'xls'];
-const toBase64 = (blob) => new Promise((res, rej) => {
+export const toBase64 = (blob) => new Promise((res, rej) => {
   const r = new FileReader();
   r.onload = () => res(String(r.result).split(',')[1]);
   r.onerror = rej;
