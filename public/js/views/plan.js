@@ -102,7 +102,7 @@ function draw(page, ctx) {
     : `<div class="row">${icon('check', 18)}${tr('All three agree for every organization.', 'ทั้งสามแหล่งตรงกันทุกองค์กร')}</div>`) : ''}</div>
 
     ${step(3, tr('Review copy', 'สำเนาสำหรับตรวจ'))}
-    <div class="group"><div class="row"><span class="grow">${tr('Blue: from the site. Yellow: calculated. No colour: typed in the template. The last pages list every value with its source.', 'ฟ้า: จากเว็บไซต์ เหลือง: คำนวณ ไม่มีสี: พิมพ์ในแม่แบบ หน้าสุดท้ายแสดงที่มาของทุกค่า')}<small class="muted block">${tr('Available before the cases are closed, for checking only.', 'ดาวน์โหลดได้ก่อนปิดเคส เพื่อใช้ตรวจเท่านั้น')}</small></span>
+    <div class="group"><div class="row"><span class="grow">${tr('Blue: from the site. Yellow: calculated. Pink: every date and year. Gray: the part before บันทึกวิเคราะห์สรุปสาระสำคัญ, to check the reasons. No colour: typed in the template. The last pages list every value with its source.', 'ฟ้า: จากเว็บไซต์ เหลือง: คำนวณ ชมพู: วันที่และปีทุกจุด เทา: ส่วนก่อนบันทึกวิเคราะห์สรุปสาระสำคัญ เพื่อตรวจเหตุผล ไม่มีสี: พิมพ์ในแม่แบบ หน้าสุดท้ายแสดงที่มาของทุกค่า')}<small class="muted block">${tr('Available before the cases are closed, for checking only.', 'ดาวน์โหลดได้ก่อนปิดเคส เพื่อใช้ตรวจเท่านั้น')}</small></span>
       <button class="btn primary" id="review" ${d.template ? '' : 'disabled'}>${icon('download', 16)}${tr('Download the review copy', 'ดาวน์โหลดสำเนาสำหรับตรวจ')}</button></div></div>
 
     ${step(4, tr('Sign-off by two people', 'ลงนามโดยสองคน'), ` ${ok(!!signed, tr('Signed', 'ลงนามแล้ว'), prepared ? tr('Waiting for the reviewer', 'รอผู้ตรวจ') : tr('Not prepared', 'ยังไม่จัดทำ'))}`)}

@@ -5,7 +5,8 @@
 // Every filled value sits in a Word content control: tag "plan|<key>", title "<source> · <value as filled>". Amounts are locked.
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const FILL = { site: 'DCEBFF', calc: 'FFF2CC' }; // review copy: from the site / calculated
+const FILL = { site: 'DCEBFF', calc: 'FFF2CC', date: 'FFC9DE', reason: 'EDEDED' }; // review copy: from the site / calculated / every date and year / the part before SUMMARY
+const SUMMARY = 'บันทึกวิเคราะห์สรุปสาระสำคัญ';
 const all = (n, name) => [...n.getElementsByTagNameNS(W, name)];
 const kids = (n, name) => [...n.children].filter((c) => c.localName === name && c.namespaceURI === W);
 const attr = (n, name) => n?.getAttributeNS(W, name) || '';
@@ -85,6 +86,27 @@ function control(doc, key, v, run, review) {
     el(doc, 'id', { val: String(260000000 + nextId++) }), ...(name ? [] : [el(doc, 'lock', { val: 'contentLocked' })])), el(doc, 'sdtContent', {}, r));
 }
 
+const YEAR = '(?:25[5-9][0-9]|20[23][0-9]|๒๕[๕-๙][๐-๙])(?![0-9๐-๙]|\\.[0-9])';
+const ERA = '[พค]\\s*\\.\\s*ศ\\s*\\.[\\s.]*';
+const DAY = '[0-9๐-๙]{1,2}(?:\\s*(?:[-–—,]|และ|ถึง)\\s*[0-9๐-๙]{1,2})?\\s*';
+const MONTH = 'มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม';
+const SHORT = '(?:ม\\.ค|ก\\.พ|มี\\.ค|เม\\.ย|พ\\.ค|มิ\\.ย|ก\\.ค|ส\\.ค|ก\\.ย|ต\\.ค|พ\\.ย|ธ\\.ค)\\.'; // only after a day: ก.พ. is also an office
+const DATES = new RegExp(`[0-9๐-๙]{1,2}/[0-9๐-๙]{1,2}/[0-9๐-๙]{2,4}|(?:(?:${DAY})?(?:${MONTH})|${DAY}${SHORT})(?:\\s*(?:${ERA})?${YEAR})?|${ERA}[0-9๐-๙]{4}|${YEAR}`, 'g');
+/** Every date and year in a line of text → [from, to]. A year inside a longer number is not one. */
+export const datesIn = (s) => [...s.matchAll(DATES)].filter((m) => !/[0-9๐-๙]/.test(s[m.index - 1] || '')).map((m) => [m.index, m.index + m[0].length]);
+
+const BEFORE_SHD = ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr', 'suppressLineNumbers', 'pBdr']; // pPr keeps a fixed order
+// Review copy: the reasons (all before the heading SUMMARY) on pale gray, then every date and year. A run's own colour shows over the gray.
+function markReview(doc) {
+  const ps = all(doc, 'p');
+  ps.slice(0, Math.max(0, ps.findIndex((p) => textOf(p).replace(/\s/g, '') === SUMMARY))).forEach((p) => {
+    let pr = kids(p, 'pPr')[0]; if (!pr) { pr = el(doc, 'pPr'); p.prepend(pr); }
+    kids(pr, 'shd').forEach((x) => x.remove());
+    pr.insertBefore(el(doc, 'shd', { val: 'clear', color: 'auto', fill: FILL.reason }), [...pr.children].find((c) => !BEFORE_SHD.includes(c.localName)) || null);
+  });
+  for (const p of ps) for (const [from, to] of datesIn(textOf(p))) runsAt(p, from, to).forEach((r) => format(doc, r, 'shd', { val: 'clear', color: 'auto', fill: FILL.date }));
+}
+
 function fillList(doc, table, rows, plan, review) {
   const samples = kids(table, 'tr');
   if (samples.length !== 3) return false;
@@ -136,7 +158,7 @@ function sourceList(doc, plan, { note, nameOf, notes }) {
   const first = para(run('ที่มาของตัวเลข (สำเนาสำหรับตรวจ)', true));
   first.prepend(el(doc, 'pPr', {}, el(doc, 'pageBreakBefore')));
   return el(doc, 'sdt', {}, el(doc, 'sdtPr', {}, el(doc, 'alias', { val: 'Source list' }), el(doc, 'tag', { val: 'plan-sources' }), el(doc, 'id', { val: String(260000000 + nextId++) })),
-    el(doc, 'sdtContent', {}, first, para(run(note)), para(run('ค่าจากเว็บไซต์', false, FILL.site), run('   '), run('ค่าที่คำนวณ', false, FILL.calc), run('   ไม่มีสี = พิมพ์ในแม่แบบ')), table, para()));
+    el(doc, 'sdtContent', {}, first, para(run(note)), para(run('ค่าจากเว็บไซต์', false, FILL.site), run('   '), run('ค่าที่คำนวณ', false, FILL.calc), run('   '), run('วันที่และปี', false, FILL.date), run('   '), run(`ส่วนก่อน${SUMMARY} (ตรวจเหตุผล)`, false, FILL.reason), run('   ไม่มีสี = พิมพ์ในแม่แบบ')), table, para()));
 }
 const addSources = (doc, plan, review) => { const body = all(doc, 'body')[0]; body.insertBefore(sourceList(doc, plan, review), kids(body, 'sectPr')[0] || null); };
 
@@ -172,7 +194,7 @@ export async function fillPlan(JSZip, bytes, plan, required, review = null) {
   const back = labels(doc);
   if (!problems.length) Object.keys(plan.values).filter((k) => /^[gop]:/.test(k)).forEach((k) => { const l = back.filter((x) => x.key === k); if (l.length !== 1 || l[0].text !== plan.values[k].text) problems.push({ code: 'mismatch', tag: k }); });
   if (problems.length) return { blob: null, problems };
-  if (review) addSources(doc, plan, review);
+  if (review) { markReview(doc); addSources(doc, plan, review); }
   return { blob: await save(f), problems };
 }
 
@@ -205,6 +227,7 @@ export async function updatePlan(JSZip, bytes, plan, review = null) {
     if (first) { first.textContent = v.text; rest.forEach((t) => t.remove()); } else kids(s, 'sdtContent')[0].append(el(doc, 'r', {}, el(doc, 't', {}, v.text)));
     kids(pr, 'alias')[0]?.setAttributeNS(W, 'w:val', title(v));
   }
+  if (review) markReview(doc);
   const old = sources(doc);
   if (old && review) { old.replaceWith(sourceList(doc, plan, review)); }
   return save(f);

@@ -58,7 +58,7 @@ template with the approved budgets; the server only gives the data, keeps the fi
 | Part | What it does |
 | --- | --- |
 | `public/js/plan-data.js` | Groups, sums (in satang), percentages, checks, the three-source comparison. Tested by `tools/test-client.mjs`. |
-| `public/js/plan-docx.js` | Fills the template, adds the review copy's colours and source list, reads a filled file back, updates it. Only `word/document.xml` changes. |
+| `public/js/plan-docx.js` | Fills the template, adds the review copy's colours (blue site, yellow calculated, pink dates and years, gray the part before บันทึกวิเคราะห์สรุปสาระสำคัญ) and source list, reads a filled file back, updates it. Only `word/document.xml` changes. |
 | `public/js/views/plan.js` | The page, six steps. |
 | `Code.gs`, "budget plan" | `planData`, `planTemplate`, `savePlanFile`, `savePlanCeiling`, `signPlan`. Files: Drive folder `TUSU Budget Plan (private)` of the script owner. Tab `Plan_Log`; Settings `Plan Template`, `Plan Ceiling`. |
 

@@ -2,6 +2,7 @@
 // The pitching-slot rules in public/js/slots.js: grouping, the 15-minute link rule, the next pitch, overview lanes.
 import assert from 'node:assert/strict';
 import { buildPlan, compare, excelTotal, checkLabels, requiredTags } from '../public/js/plan-data.js';
+import { datesIn } from '../public/js/plan-docx.js';
 import { bookings, firstStart, linkOpen, lanes } from '../public/js/slots.js';
 
 let n = 0;
@@ -104,6 +105,14 @@ test('plan: a filled file read back: typed over, changed on the site, project re
   assert.deepEqual(c.edited.map((l) => l.key), ['p:RS-VOL-01-P01']);
   assert.ok(c.stale.some((l) => l.key === 'total' && l.now === '190.30'));
   assert.deepEqual([c.gone, c.added], [['p:RS-IND-01-P01'], ['p:RS-IND-01-P02']]);
+});
+
+test('budget plan: dates and years are found, amounts are not', () => {
+  const found = (s) => datesIn(s).map(([a, b]) => s.slice(a, b));
+  assert.deepEqual(found('ระหว่างวันที่ 18 – 30 มิถุนายน พ.ศ. 2569 และ 3 – 13 กรกฎาคม  พ.ศ. 2569'), ['18 – 30 มิถุนายน พ.ศ. 2569', '3 – 13 กรกฎาคม  พ.ศ. 2569']);
+  assert.deepEqual(found('ปี พ.ศ..2570.วงเงิน ปีการศึกษา 2569/2570 เดือนเมษายนเป็น'), ['พ.ศ..2570', '2569', '2570', 'เมษายน']);
+  assert.deepEqual(found('7 ส.ค. 2569, 26/12/2569, ๑ ตุลาคม ๒๕๖๙'), ['7 ส.ค. 2569', '26/12/2569', '๑ ตุลาคม ๒๕๖๙']);
+  assert.deepEqual(found('2,570.00 บาท 12569 คน 2569.50 สำนักงาน ก.พ. RS-IND-14 รอบที่ 1 277 โครงการ'), []);
 });
 
 console.log(`${n} passed`);
